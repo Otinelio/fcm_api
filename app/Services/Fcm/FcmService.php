@@ -74,9 +74,12 @@ class FcmService
             $data['type'] = $type;
         }
 
+        // FCM HTTP v1 exige strictement map<string, string> pour `data`.
+        $normalizedData = self::normalizeDataMap($data);
+
         $message = [
             'token' => $deviceToken,
-            'data' => $data,
+            'data' => $normalizedData,
         ];
 
         if (! empty($notification)) {
@@ -101,6 +104,7 @@ class FcmService
                 ],
                 ...($imageUrl ? ['fcm_options' => ['image' => $imageUrl]] : []),
             ];
+            $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type, $imageUrl);
         }
 
         $response = Http::withToken($this->getAccessToken())
@@ -145,10 +149,12 @@ class FcmService
     public function sendToTopic(string $topic, array $notification, array $data = []): bool
     {
         $projectId = config('services.firebase.project_id');
+        $normalizedData = self::normalizeDataMap($data);
+        $type = $normalizedData['type'] ?? 'promo';
 
         $message = [
             'topic' => $topic,
-            'data' => $data,
+            'data' => $normalizedData,
         ];
 
         if (! empty($notification)) {
@@ -167,6 +173,7 @@ class FcmService
                     ],
                 ],
             ];
+            $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type);
         }
 
         $response = Http::withToken($this->getAccessToken())
@@ -181,5 +188,83 @@ class FcmService
         Log::warning("FCM topic send failed to topic {$topic}", ['status' => $response->status(), 'body' => $response->body()]);
 
         return false;
+    }
+
+    /**
+     * FCM HTTP v1 exige que toutes les valeurs de `data` soient des chaînes.
+     *
+     * @return array<string, string>
+     */
+    public static function normalizeDataMap(array $data): array
+    {
+        $normalized = [];
+        foreach ($data as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+            if (is_bool($value)) {
+                $normalized[(string) $key] = $value ? '1' : '0';
+            } elseif (is_array($value) || is_object($value)) {
+                $normalized[(string) $key] = json_encode($value, JSON_UNESCAPED_UNICODE) ?: '';
+            } else {
+                $normalized[(string) $key] = (string) $value;
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Construit le bloc `webpush` pour un rendu optimal des notifications PWA
+     * (icône Miva Fid, badge, image campagne, priorité haute et lien de clic).
+     *
+     * @param  array<string, string>  $data
+     */
+    public static function buildWebpushPayload(array $notification, array $data, string $type, ?string $imageUrl = null): array
+    {
+        $webNotification = array_filter([
+            'title' => $notification['title'] ?? null,
+            'body' => $notification['body'] ?? null,
+            'icon' => '/icons/Icon-192.png',
+            'badge' => '/icons/Icon-192.png',
+            'image' => $imageUrl,
+            'tag' => $data['notification_id'] ?? $type,
+            'renotify' => isset($data['notification_id']),
+            'vibrate' => [200, 100, 200],
+        ], static fn ($value) => $value !== null && $value !== '');
+
+        return [
+            'headers' => [
+                'Urgency' => 'high',
+            ],
+            'notification' => $webNotification,
+            'fcm_options' => [
+                'link' => self::resolveWebTargetPath($type, $data),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $data
+     */
+    private static function resolveWebTargetPath(string $type, array $data): string
+    {
+        if (! empty($data['link'])) {
+            return $data['link'];
+        }
+
+        if (str_starts_with($type, 'merchant_')) {
+            return match ($type) {
+                'merchant_new_review' => '/merchant/more/reviews',
+                'merchant_low_sms', 'merchant_sms_low', 'merchant_sms_depleted' => '/merchant/campaigns',
+                default => '/merchant/notifications',
+            };
+        }
+
+        return match ($type) {
+            'reward_unlocked', 'stamp_added', 'points_added', 'cashback_received', 'level_up' => '/client/wallet',
+            'referral_pending', 'referral_validated' => '/client/referrals',
+            default => '/client/notifications',
+        };
     }
 }

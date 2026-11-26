@@ -28,7 +28,7 @@ class SendPushNotification implements ShouldQueue
             $this->notification,
             $this->data,
             $this->clientId,
-            $this->type,
+            $this->type ?? 'promo',
         );
     }
 }
