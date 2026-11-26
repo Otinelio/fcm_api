@@ -2,9 +2,12 @@
 
 namespace App\Providers;
 
+use App\Events\LoyaltyCardUpdated;
+use App\Listeners\SyncGoogleWalletOnCardUpdated;
 use FedaPay\FedaPay;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -44,5 +47,7 @@ class AppServiceProvider extends ServiceProvider
         // n'importe où dans le code sans réinitialiser la clé à chaque fois.
         FedaPay::setApiKey(config('fedapay.secret_key'));
         FedaPay::setEnvironment(config('fedapay.environment'));
+
+        Event::listen(LoyaltyCardUpdated::class, SyncGoogleWalletOnCardUpdated::class);
     }
 }

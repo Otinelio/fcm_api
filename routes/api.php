@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\RewardAckController;
 use App\Http\Controllers\Api\StaffAuthController;
 use App\Http\Controllers\Api\TeamController;
+use App\Http\Controllers\Api\WalletPassController;
 use App\Http\Controllers\FedaPayWebhookController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\SocialRedirectController;
@@ -139,6 +140,7 @@ Route::middleware(['auth:sanctum', 'client.only'])->prefix('loyalty-cards')->gro
     Route::post('/join', [LoyaltyCardController::class, 'join'])->middleware('throttle:30,1');
     Route::get('/{loyaltyCard}', [LoyaltyCardController::class, 'show']);
     Route::get('/{loyaltyCard}/history', [LoyaltyCardController::class, 'history']);
+    Route::get('/{loyaltyCard}/wallet-pass', [WalletPassController::class, 'show']);
 });
 
 Route::middleware(['auth:sanctum', 'client.only'])->get('/rewards', [LoyaltyRewardController::class, 'index']);

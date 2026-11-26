@@ -8,7 +8,7 @@ use App\Models\Restaurant;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -19,8 +19,12 @@ use Illuminate\Queue\SerializesModels;
  * l'écran. Réutilise les mêmes canaux privés que `LoyaltyCardUpdated`/
  * `LoyaltyRewardUpdated` (`loyalty.{clientId}` / `merchant.{restaurantId}`,
  * déjà autorisés dans `routes/channels.php`).
+ *
+ * Utilise `ShouldBroadcastNow` (au lieu de `ShouldBroadcast`) pour que
+ * la notification apparaisse instantanément dans l'app sans attendre
+ * un cycle de la queue.
  */
-class NotificationCreated implements ShouldBroadcast
+class NotificationCreated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
