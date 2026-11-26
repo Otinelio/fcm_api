@@ -195,12 +195,6 @@ class MerchantCampaignController extends Controller
         $recipients = $clientIds->count();
         $explicitSchedule = $data['scheduled_at'] ?? null;
 
-        if ($restaurant->sms_credits < $recipients) {
-            return response()->json([
-                'message' => 'Crédit de notifications insuffisant. Veuillez recharger votre compte.',
-            ], 422);
-        }
-
         // Un envoi immédiat demandé hors plage (8h-20h) n'est jamais
         // rejeté : il est reprogrammé à l'ouverture suivante, comme s'il
         // avait été explicitement planifié. Une programmation explicite du
@@ -216,9 +210,6 @@ class MerchantCampaignController extends Controller
                 'message' => "Plafond quotidien de {$cap} destinataires atteint pour aujourd'hui — réessayez demain ou programmez l'envoi.",
             ], 422);
         }
-
-        $restaurant->decrement('sms_credits', $recipients);
-        $this->checkCreditAlerts($restaurant);
 
         $campaign = NotificationCampaign::create([
             'restaurant_id' => $restaurant->id,
@@ -459,14 +450,6 @@ class MerchantCampaignController extends Controller
         }
 
         $recipients = $clientIds->count();
-        $oldRecipients = $campaign->status === 'draft' ? 0 : ($campaign->target['recipients_count'] ?? 0);
-        $diff = $recipients - $oldRecipients;
-
-        if ($diff > 0 && $restaurant->sms_credits < $diff) {
-            return response()->json([
-                'message' => 'Crédit de notifications insuffisant pour cette audience.',
-            ], 422);
-        }
 
         if ($restaurant->isFcmSuspended()) {
             $msg = 'Le service de notifications Push FCM de votre établissement est temporairement suspendu par l\'administration.';
@@ -501,13 +484,6 @@ class MerchantCampaignController extends Controller
                     'message' => "Plafond quotidien de {$cap} destinataires atteint pour aujourd'hui — réessayez demain ou programmez l'envoi.",
                 ], 422);
             }
-        }
-
-        if ($diff > 0) {
-            $restaurant->decrement('sms_credits', $diff);
-            $this->checkCreditAlerts($restaurant);
-        } elseif ($diff < 0) {
-            $restaurant->increment('sms_credits', abs($diff));
         }
 
         $campaign->update([
@@ -668,13 +644,6 @@ class MerchantCampaignController extends Controller
         }
 
         $recipientsCount = $clientIds->count();
-        if ($restaurant->sms_credits < $recipientsCount) {
-            return response()->json([
-                'message' => "Crédits insuffisants : il vous faut {$recipientsCount} crédit(s) pour effectuer cet envoi.",
-            ], 422);
-        }
-
-        $restaurant->decrement('sms_credits', $recipientsCount);
         $campaign->update(['sent_at' => now()]);
 
         foreach ($clientIds as $clientId) {

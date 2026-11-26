@@ -535,17 +535,7 @@ class Restaurant extends Authenticatable
             ];
         }
 
-        $credits = $this->sms_credits;
-
-        if ($credits <= 0) {
-            return ['label' => 'Épuisé', 'color' => 'danger', 'icon' => 'heroicon-o-x-circle'];
-        }
-
-        if ($credits <= 10) {
-            return ['label' => 'Critique', 'color' => 'warning', 'icon' => 'heroicon-o-exclamation-triangle'];
-        }
-
-        return ['label' => 'Actif', 'color' => 'success', 'icon' => 'heroicon-o-check-circle'];
+        return ['label' => 'Illimité', 'color' => 'success', 'icon' => 'heroicon-o-check-circle'];
     }
 
     public function isFcmSuspended(): bool
