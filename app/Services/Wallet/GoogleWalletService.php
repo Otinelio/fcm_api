@@ -242,7 +242,11 @@ class GoogleWalletService
 
     private function resolveHttpsLogoUrl(?string $rawUrl): string
     {
-        if (! empty($rawUrl) && str_starts_with($rawUrl, 'https://')) {
+        if (
+            ! empty($rawUrl)
+            && str_starts_with($rawUrl, 'https://')
+            && ! str_contains($rawUrl, 'ngrok')
+        ) {
             return $rawUrl;
         }
 
