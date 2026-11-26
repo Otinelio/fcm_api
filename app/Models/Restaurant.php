@@ -308,6 +308,12 @@ class Restaurant extends Authenticatable
             case 'tiktok':
                 $val = preg_replace('#^https?://(www\.)?tiktok\.com/@?#i', '', $val);
                 return trim(ltrim($val, '@/'), '/');
+            case 'x':
+            case 'twitter':
+                $val = preg_replace('#^https?://(www\.)?(x|twitter)\.com/#i', '', $val);
+                return trim(ltrim($val, '@/'), '/');
+            case 'website':
+                return $val;
             default:
                 return $val;
         }
@@ -339,6 +345,10 @@ class Restaurant extends Authenticatable
             case 'tiktok':
                 $handle = self::formatSocialHandle('tiktok', $val);
                 return $handle ? "https://tiktok.com/@{$handle}" : null;
+            case 'x':
+            case 'twitter':
+                $handle = self::formatSocialHandle('x', $val);
+                return $handle ? "https://x.com/{$handle}" : null;
             default:
                 if (str_starts_with($val, 'http://') || str_starts_with($val, 'https://')) {
                     return $val;
@@ -580,7 +590,7 @@ class Restaurant extends Authenticatable
         $result = [];
         $order = $raw['_order'] ?? [];
 
-        $platforms = ['whatsapp', 'instagram', 'facebook', 'tiktok'];
+        $platforms = ['whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'website'];
 
         foreach ($platforms as $platform) {
             $entry = $raw[$platform] ?? null;
