@@ -6,7 +6,10 @@ use App\Events\NotificationCreated;
 use App\Events\RewardUnlocked;
 use App\Jobs\SendRewardFcmFallback;
 use App\Models\Client;
+use App\Models\LoyaltyCard;
+use App\Models\LoyaltyReward;
 use App\Models\Notification;
+use App\Models\Restaurant;
 use App\Models\Reward;
 use App\Models\RewardNotificationLog;
 use App\Services\Fcm\FcmService;
@@ -95,10 +98,12 @@ class NotificationDispatcher
             }
         }
 
-        $notification = $this->recordOnly($recipient, $type, $title, $body, $data);
+        $enrichedData = $this->enrichRestaurantContext($data);
+
+        $notification = $this->recordOnly($recipient, $type, $title, $body, $enrichedData);
 
         if (self::PUSH_ENABLED_TYPES[$type] ?? false) {
-            $this->pushToRecipient($recipient, $type, $title, $body, array_merge($data, ['notification_id' => (string) $notification->id]));
+            $this->pushToRecipient($recipient, $type, $title, $body, array_merge($enrichedData, ['notification_id' => (string) $notification->id]));
         }
 
         return $notification;
@@ -111,18 +116,46 @@ class NotificationDispatcher
      */
     public function recordOnly(Model $recipient, string $type, string $title, string $body, array $data = []): Notification
     {
+        $enrichedData = $this->enrichRestaurantContext($data);
+
         $notification = Notification::create([
             'notifiable_type' => $recipient->getMorphClass(),
             'notifiable_id' => $recipient->getKey(),
             'type' => $type,
             'title' => $title,
             'body' => $body,
-            'data' => $data,
+            'data' => $enrichedData,
         ]);
 
         event(new NotificationCreated($notification));
 
         return $notification;
+    }
+
+    private function enrichRestaurantContext(array $data): array
+    {
+        if (! empty($data['restaurant_name']) && array_key_exists('restaurant_logo', $data)) {
+            return $data;
+        }
+
+        $restaurant = null;
+        if (! empty($data['restaurant_id'])) {
+            $restaurant = Restaurant::find($data['restaurant_id']);
+        } elseif (! empty($data['card_id'])) {
+            $restaurant = LoyaltyCard::with('restaurant')->find($data['card_id'])?->restaurant;
+        } elseif (! empty($data['reward_id'])) {
+            $restaurant = LoyaltyReward::with('restaurant')->find($data['reward_id'])?->restaurant;
+        }
+
+        if ($restaurant) {
+            $data['restaurant_id'] ??= (string) $restaurant->id;
+            $data['restaurant_name'] ??= $restaurant->name;
+            if (! array_key_exists('restaurant_logo', $data) && $restaurant->logo_url) {
+                $data['restaurant_logo'] = $restaurant->logo_url;
+            }
+        }
+
+        return $data;
     }
 
     private function pushToRecipient(Model $recipient, string $type, string $title, string $body, array $data): void

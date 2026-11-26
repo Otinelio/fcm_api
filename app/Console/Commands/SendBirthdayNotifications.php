@@ -93,12 +93,23 @@ class SendBirthdayNotifications extends Command
                     ? 'Une surprise vous attend chez '.($card->restaurant->name ?? 'votre commerce préféré').' pour votre anniversaire !'
                     : $title.' vous attend chez '.($card->restaurant->name ?? 'votre commerce préféré').' !';
 
+                $restaurantName = $card->restaurant?->name;
+                $birthdayTitle = $restaurantName ? "{$restaurantName} • Joyeux anniversaire 🎂" : 'Joyeux anniversaire 🎂';
+                $birthdayData = ['reward_id' => $reward->id];
+                if ($card->restaurant) {
+                    $birthdayData['restaurant_id'] = (string) $card->restaurant->id;
+                    $birthdayData['restaurant_name'] = $card->restaurant->name;
+                    if ($card->restaurant->logo_url) {
+                        $birthdayData['restaurant_logo'] = $card->restaurant->logo_url;
+                    }
+                }
+
                 $notifications->send(
                     $client,
                     'birthday',
-                    'Joyeux anniversaire 🎂',
+                    $birthdayTitle,
                     $notificationBody,
-                    ['reward_id' => $reward->id],
+                    $birthdayData,
                 );
                 $notificationsSent++;
 

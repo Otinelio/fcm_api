@@ -172,18 +172,27 @@ class ProximityNotificationService
         $title = str_replace('{restaurant_name}', $restaurant->name, $title);
         $body = str_replace('{restaurant_name}', $restaurant->name, $body);
 
+        if ($restaurant->name && ! str_contains($title, $restaurant->name)) {
+            $title = "{$restaurant->name} • {$title}";
+        }
+
+        $data = [
+            'type' => 'proximity_alert',
+            'restaurant_id' => (string) $restaurant->id,
+            'restaurant_name' => $restaurant->name,
+            'card_id' => (string) $card->id,
+            'distance_m' => (int) round($distance),
+        ];
+        if ($restaurant->logo_url) {
+            $data['restaurant_logo'] = $restaurant->logo_url;
+        }
+
         $this->notificationDispatcher->send(
             $client,
             'proximity_alert',
             $title,
             $body,
-            [
-                'type' => 'proximity_alert',
-                'restaurant_id' => (string) $restaurant->id,
-                'restaurant_name' => $restaurant->name,
-                'card_id' => (string) $card->id,
-                'distance_m' => (int) round($distance),
-            ]
+            $data
         );
     }
 

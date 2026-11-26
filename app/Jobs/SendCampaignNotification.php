@@ -61,14 +61,19 @@ class SendCampaignNotification implements ShouldQueue
         // pas le titre de la campagne — le marchand veut que le client voie
         // immédiatement qui lui envoie le message.
         $restaurantName = $campaign->restaurant?->name ?? '';
+        $restaurantLogo = $campaign->restaurant?->logo_url;
         $notifTitle = $restaurantName ?: ($campaign->title ?? '');
         $notifBody = $this->buildNotifBody($campaign->title, $campaign->message);
 
         $campaignData = [
             'campaign_id' => $campaign->id,
             'campaign_type' => $campaign->type,
+            'restaurant_id' => (string) $campaign->restaurant_id,
             'restaurant_name' => $restaurantName,
         ];
+        if ($restaurantLogo) {
+            $campaignData['restaurant_logo'] = $restaurantLogo;
+        }
         if ($campaign->image_url) {
             $campaignData['image_url'] = $campaign->image_url;
         }
@@ -121,8 +126,12 @@ class SendCampaignNotification implements ShouldQueue
                     'type' => 'campaign',
                     'campaign_id' => (string) $campaign->id,
                     'campaign_type' => $campaign->type,
+                    'restaurant_id' => (string) $campaign->restaurant_id,
                     'restaurant_name' => $restaurantName,
                 ];
+                if ($restaurantLogo) {
+                    $fcmData['restaurant_logo'] = $restaurantLogo;
+                }
                 if ($campaign->image_url) {
                     $fcmData['image_url'] = $campaign->image_url;
                 }

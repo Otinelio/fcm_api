@@ -83,16 +83,17 @@ class FcmService
         ];
 
         if (! empty($notification)) {
+            $nativeImage = $imageUrl ?: ($normalizedData['restaurant_logo'] ?? null);
             $message['notification'] = $notification;
-            if ($imageUrl) {
-                $message['notification']['image'] = $imageUrl;
+            if ($nativeImage) {
+                $message['notification']['image'] = $nativeImage;
             }
             $message['android'] = [
                 'priority' => 'high',
                 'notification' => [
                     'sound' => 'default',
                     'channel_id' => 'high_importance_channel',
-                    ...($imageUrl ? ['image' => $imageUrl] : []),
+                    ...($nativeImage ? ['image' => $nativeImage] : []),
                 ],
             ];
             $message['apns'] = [
@@ -102,7 +103,7 @@ class FcmService
                         'mutable-content' => 1,
                     ],
                 ],
-                ...($imageUrl ? ['fcm_options' => ['image' => $imageUrl]] : []),
+                ...($nativeImage ? ['fcm_options' => ['image' => $nativeImage]] : []),
             ];
             $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type, $imageUrl);
         }
@@ -222,11 +223,13 @@ class FcmService
      */
     public static function buildWebpushPayload(array $notification, array $data, string $type, ?string $imageUrl = null): array
     {
+        $icon = ! empty($data['restaurant_logo']) ? $data['restaurant_logo'] : '/icons/Icon-192.png';
+
         $webNotification = array_filter([
             'title' => $notification['title'] ?? null,
             'body' => $notification['body'] ?? null,
-            'icon' => '/icons/Icon-192.png',
-            'badge' => '/icons/Icon-192.png',
+            'icon' => $icon,
+            'badge' => '/icons/badge-96.png',
             'image' => $imageUrl,
             'tag' => $data['notification_id'] ?? $type,
             'renotify' => isset($data['notification_id']),

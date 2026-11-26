@@ -443,16 +443,16 @@ class MerchantDashboardController extends Controller
                 $this->notifications->send(
                     $freshCard->client,
                     'points_removed',
-                    'Points retirés',
-                    "{$removedValue} point(s) retirés chez {$restaurant->name}.",
+                    "{$restaurant->name} • Points retirés",
+                    "{$removedValue} point(s) retirés sur votre carte.",
                     ['card_id' => $freshCard->id, 'value' => $removedValue],
                 );
             } else {
                 $this->notifications->send(
                     $freshCard->client,
                     'stamp_removed',
-                    'Tampon retiré',
-                    "Un tampon a été retiré chez {$restaurant->name}.",
+                    "{$restaurant->name} • Tampon retiré",
+                    "Un tampon a été retiré de votre carte.",
                     ['card_id' => $freshCard->id, 'value' => 1],
                 );
             }
@@ -597,8 +597,8 @@ class MerchantDashboardController extends Controller
         $this->notifications->send(
             $freshCard->client,
             'cashback_received',
-            'Cashback reçu',
-            number_format($earnedFcfa, 0, ',', ' ')." FCFA de cashback crédités chez {$restaurant->name}.",
+            "{$restaurant->name} • Cashback reçu",
+            number_format($earnedFcfa, 0, ',', ' ')." FCFA de cashback crédités.",
             ['card_id' => $freshCard->id],
         );
 
@@ -608,8 +608,8 @@ class MerchantDashboardController extends Controller
             $this->notifications->send(
                 $freshCard->client,
                 'level_up',
-                'Nouveau niveau 🏆',
-                "Vous êtes maintenant niveau {$levelAfter['name']} chez {$restaurant->name} !",
+                "{$restaurant->name} • Nouveau niveau 🏆",
+                "Vous êtes maintenant niveau {$levelAfter['name']} !",
                 ['card_id' => $freshCard->id, 'level_name' => $levelAfter['name']],
             );
         }
@@ -620,7 +620,7 @@ class MerchantDashboardController extends Controller
             $this->notifications->send(
                 $freshCard->client,
                 'reward_unlocked',
-                'Récompense débloquée 🎁',
+                "{$restaurant->name} • Récompense débloquée 🎁",
                 "Récompense débloquée : {$reward->title}",
                 ['reward_id' => $reward->id],
             );
@@ -807,8 +807,8 @@ class MerchantDashboardController extends Controller
         $this->notifications->send(
             $freshCard->client,
             'cashback_redeemed',
-            'Cashback utilisé',
-            number_format($redeemAmount, 0, ',', ' ')." FCFA utilisés chez {$restaurant->name}.",
+            "{$restaurant->name} • Cashback utilisé",
+            number_format($redeemAmount, 0, ',', ' ')." FCFA utilisés.",
             ['card_id' => $freshCard->id, 'value' => $redeemAmount],
         );
 
@@ -934,8 +934,8 @@ class MerchantDashboardController extends Controller
             $this->notifications->send(
                 $freshCard->client,
                 'cashback_removed',
-                'Cashback retiré',
-                number_format(abs((float) $lastEarn->value), 0, ',', ' ')." FCFA de cashback retirés chez {$restaurant->name}.",
+                "{$restaurant->name} • Cashback retiré",
+                number_format(abs((float) $lastEarn->value), 0, ',', ' ')." FCFA de cashback retirés.",
                 ['card_id' => $freshCard->id, 'value' => abs((float) $lastEarn->value)],
             );
 
@@ -1232,16 +1232,16 @@ class MerchantDashboardController extends Controller
             $this->notifications->send(
                 $freshCard->client,
                 'points_added',
-                'Points ajoutés',
-                "+{$earned} point(s) chez {$restaurant->name}.",
+                "{$restaurant->name} • Points ajoutés",
+                "+{$earned} point(s) ajoutés sur votre carte.",
                 ['card_id' => $freshCard->id, 'value' => $earned],
             );
         } else {
             $this->notifications->send(
                 $freshCard->client,
                 'stamp_added',
-                'Tampon ajouté',
-                "+1 tampon chez {$restaurant->name}.",
+                "{$restaurant->name} • Tampon ajouté",
+                "+1 tampon ajouté sur votre carte.",
                 ['card_id' => $freshCard->id, 'value' => 1],
             );
         }
@@ -1254,7 +1254,7 @@ class MerchantDashboardController extends Controller
             $this->notifications->send(
                 $freshCard->client,
                 'reward_unlocked',
-                'Récompense débloquée 🎁',
+                "{$restaurant->name} • Récompense débloquée 🎁",
                 "Récompense débloquée : {$reward->title}",
                 ['reward_id' => $reward->id],
             );

@@ -128,15 +128,22 @@ class ReferralService
         }
 
         $referredName = $referral->referredClient()->first()?->first_name ?? 'Un ami';
+        $restaurant = Restaurant::find($referral->restaurant_id);
+        $clientTitle = $restaurant ? "{$restaurant->name} • Parrainage en cours 👀" : 'Parrainage en cours 👀';
+        $clientData = $restaurant ? array_filter([
+            'restaurant_id' => (string) $restaurant->id,
+            'restaurant_name' => $restaurant->name,
+            'restaurant_logo' => $restaurant->logo_url,
+        ]) : [];
 
         $this->notifications->send(
             $referrer,
             'referral_pending',
-            'Parrainage en cours 👀',
+            $clientTitle,
             "{$referredName} a rejoint grâce à votre parrainage — votre récompense arrive dès sa première visite !",
+            $clientData,
         );
 
-        $restaurant = Restaurant::find($referral->restaurant_id);
         if ($restaurant) {
             $this->notifications->send(
                 $restaurant,
@@ -155,15 +162,22 @@ class ReferralService
         }
 
         $referredName = $referral->referredClient()->first()?->first_name ?? 'Un ami';
+        $restaurant = Restaurant::find($referral->restaurant_id);
+        $clientTitle = $restaurant ? "{$restaurant->name} • Parrainage validé 🎉" : 'Parrainage validé 🎉';
+        $clientData = $restaurant ? array_filter([
+            'restaurant_id' => (string) $restaurant->id,
+            'restaurant_name' => $restaurant->name,
+            'restaurant_logo' => $restaurant->logo_url,
+        ]) : [];
 
         $this->notifications->send(
             $referrer,
             'referral_validated',
-            'Parrainage validé 🎉',
+            $clientTitle,
             "{$referredName} a rejoint le programme grâce à vous — votre récompense est débloquée !",
+            $clientData,
         );
 
-        $restaurant = Restaurant::find($referral->restaurant_id);
         if ($restaurant) {
             $this->notifications->send(
                 $restaurant,
