@@ -72,7 +72,8 @@ class StorageUrlResolver
             return "{$scheme}://{$host}{$prefix}/{$relativePath}{$query}";
         }
 
-        // Contexte console / worker / tests sans requête HTTP active
-        return url('/storage/' . $relativePath) . $query;
+        // Contexte console / worker / tests sans requête HTTP active :
+        // passer par /api/media/ pour garantir les headers CORS (WebPush / PWA).
+        return url('/api/media/' . $relativePath) . $query;
     }
 }

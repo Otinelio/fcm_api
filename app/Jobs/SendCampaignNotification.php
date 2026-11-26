@@ -32,7 +32,7 @@ class SendCampaignNotification implements ShouldQueue
 
     public function handle(FcmService $fcm, NotificationDispatcher $notifications): void
     {
-        $campaign = NotificationCampaign::with('restaurant')->find($this->campaignId);
+        $campaign = NotificationCampaign::with('restaurant.loyaltyProgram')->find($this->campaignId);
         $client = Client::with('deviceTokens')->find($this->clientId);
 
         if (! $campaign || ! $client) {
@@ -61,7 +61,8 @@ class SendCampaignNotification implements ShouldQueue
         // pas le titre de la campagne — le marchand veut que le client voie
         // immédiatement qui lui envoie le message.
         $restaurantName = $campaign->restaurant?->name ?? '';
-        $restaurantLogo = $campaign->restaurant?->logo_url;
+        $restaurantLogo = $campaign->restaurant?->logo_url
+            ?: \App\Support\StorageUrlResolver::resolve($campaign->restaurant?->loyaltyProgram?->config['logo_url'] ?? null);
         $notifTitle = $restaurantName ?: ($campaign->title ?? '');
         $notifBody = $this->buildNotifBody($campaign->title, $campaign->message);
 

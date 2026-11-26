@@ -98,7 +98,7 @@ class NotificationDispatcher
             }
         }
 
-        $enrichedData = $this->enrichRestaurantContext($data);
+        $enrichedData = $this->enrichRestaurantContext($data, $recipient);
 
         $notification = $this->recordOnly($recipient, $type, $title, $body, $enrichedData);
 
@@ -116,7 +116,7 @@ class NotificationDispatcher
      */
     public function recordOnly(Model $recipient, string $type, string $title, string $body, array $data = []): Notification
     {
-        $enrichedData = $this->enrichRestaurantContext($data);
+        $enrichedData = $this->enrichRestaurantContext($data, $recipient);
 
         $notification = Notification::create([
             'notifiable_type' => $recipient->getMorphClass(),
@@ -132,26 +132,30 @@ class NotificationDispatcher
         return $notification;
     }
 
-    private function enrichRestaurantContext(array $data): array
+    private function enrichRestaurantContext(array $data, ?Model $recipient = null): array
     {
-        if (! empty($data['restaurant_name']) && array_key_exists('restaurant_logo', $data)) {
+        if (! empty($data['restaurant_name']) && ! empty($data['restaurant_logo'])) {
             return $data;
         }
 
         $restaurant = null;
         if (! empty($data['restaurant_id'])) {
-            $restaurant = Restaurant::find($data['restaurant_id']);
+            $restaurant = Restaurant::with('loyaltyProgram')->find($data['restaurant_id']);
         } elseif (! empty($data['card_id'])) {
-            $restaurant = LoyaltyCard::with('restaurant')->find($data['card_id'])?->restaurant;
+            $restaurant = LoyaltyCard::with('restaurant.loyaltyProgram')->find($data['card_id'])?->restaurant;
         } elseif (! empty($data['reward_id'])) {
-            $restaurant = LoyaltyReward::with('restaurant')->find($data['reward_id'])?->restaurant;
+            $restaurant = LoyaltyReward::with('restaurant.loyaltyProgram')->find($data['reward_id'])?->restaurant;
+        } elseif ($recipient instanceof Restaurant) {
+            $restaurant = $recipient->loadMissing('loyaltyProgram');
         }
 
         if ($restaurant) {
             $data['restaurant_id'] ??= (string) $restaurant->id;
             $data['restaurant_name'] ??= $restaurant->name;
-            if (! array_key_exists('restaurant_logo', $data) && $restaurant->logo_url) {
-                $data['restaurant_logo'] = $restaurant->logo_url;
+            $logo = $restaurant->logo_url
+                ?: \App\Support\StorageUrlResolver::resolve($restaurant->loyaltyProgram?->config['logo_url'] ?? null);
+            if (empty($data['restaurant_logo']) && $logo) {
+                $data['restaurant_logo'] = $logo;
             }
         }
 
