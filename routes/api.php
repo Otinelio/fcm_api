@@ -194,3 +194,19 @@ Route::middleware(['auth:sanctum', 'client.only'])->prefix('notifications')->gro
 // Redirection directe vers les réseaux sociaux des établissements
 Route::get('/r/{identifier}/{platform}', [SocialRedirectController::class, 'redirect']);
 
+// Service CORS-friendly des médias stockés sur le disque public (logos, avatars,
+// campagnes) : évite le blocage CORS Nginx sur /storage et permet aux apps Web
+// d'inclure le header ngrok-skip-browser-warning si nécessaire.
+Route::get('/media/{path}', function (string $path) {
+    $cleanPath = ltrim(str_replace('..', '', $path), '/');
+    if ($cleanPath === '' || ! \Illuminate\Support\Facades\Storage::disk('public')->exists($cleanPath)) {
+        abort(404);
+    }
+
+    $fullPath = \Illuminate\Support\Facades\Storage::disk('public')->path($cleanPath);
+
+    return response()->file($fullPath, [
+        'Cache-Control' => 'public, max-age=86400',
+    ]);
+})->where('path', '.*');
+

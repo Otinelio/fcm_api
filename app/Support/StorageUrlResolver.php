@@ -35,12 +35,18 @@ class StorageUrlResolver
             $isLocalStorage = true;
             $parts = explode('/storage/', $urlOrPath, 2);
             $relativePath = $parts[1] ?? '';
+        } elseif (str_contains($urlOrPath, '/api/media/')) {
+            $isLocalStorage = true;
+            $parts = explode('/api/media/', $urlOrPath, 2);
+            $relativePath = $parts[1] ?? '';
         } elseif (! str_starts_with($urlOrPath, 'http://') && ! str_starts_with($urlOrPath, 'https://')) {
             // Chemin relatif direct (ex: "logos/uuid.jpg" ou "storage/logos/uuid.jpg")
             $isLocalStorage = true;
             $relativePath = ltrim($urlOrPath, '/');
             if (str_starts_with($relativePath, 'storage/')) {
                 $relativePath = substr($relativePath, 8);
+            } elseif (str_starts_with($relativePath, 'api/media/')) {
+                $relativePath = substr($relativePath, 10);
             }
         }
 
@@ -57,11 +63,13 @@ class StorageUrlResolver
 
         $relativePath = ltrim($relativePath, '/');
 
-        // Construire l'URL avec l'hôte de la requête HTTP en cours
+        // Construire l'URL avec l'hôte de la requête HTTP en cours.
+        // Sur /api/*, on passe par /api/media/... pour bénéficier des headers CORS Laravel.
         if (app()->bound('request') && request()->getHttpHost()) {
             $scheme = request()->getScheme() ?: 'http';
             $host = request()->getHttpHost();
-            return "{$scheme}://{$host}/storage/{$relativePath}{$query}";
+            $prefix = request()->is('api/*') ? '/api/media' : '/storage';
+            return "{$scheme}://{$host}{$prefix}/{$relativePath}{$query}";
         }
 
         // Contexte console / worker / tests sans requête HTTP active
