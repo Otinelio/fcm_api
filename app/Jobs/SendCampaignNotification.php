@@ -95,7 +95,7 @@ class SendCampaignNotification implements ShouldQueue
             }
         }
 
-        $notifications->recordOnly(
+        $notification = $notifications->recordOnly(
             $client,
             'campaign',
             $notifTitle,
@@ -124,6 +124,7 @@ class SendCampaignNotification implements ShouldQueue
             foreach ($client->deviceTokens as $deviceToken) {
                 $fcmData = [
                     'type' => 'campaign',
+                    'notification_id' => (string) $notification->id,
                     'campaign_id' => (string) $campaign->id,
                     'campaign_type' => $campaign->type,
                     'restaurant_id' => (string) $campaign->restaurant_id,
