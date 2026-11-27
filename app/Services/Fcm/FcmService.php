@@ -136,10 +136,11 @@ class FcmService
                 ...($nativeImage ? ['fcm_options' => ['image' => $nativeImage]] : []),
             ];
 
-            // ── Web Push : data-only (pas de sous-clé `notification`) ─
-            // Le service worker reçoit le message via `onBackgroundMessage`,
-            // lit title/body/icon depuis `payload.data`, et appelle
-            // `showNotification()` avec le logo du restaurant comme icône.
+            // ── Web Push : notification explicite avec icône ─────────
+            // `webpush.notification` contient title/body/icon (logo du
+            // restaurant). Le navigateur l'affiche de manière fiable, même
+            // en arrière-plan profond — contrairement aux data-only pushes
+            // dont la délivrance n'est pas garantie sur mobile.
             $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type, $imageUrl);
         }
 
@@ -227,8 +228,8 @@ class FcmService
                     ],
                 ],
             ];
-            // Web Push : pas de sous-clé `notification` — même logique
-            // que sendToToken, le SW gère l'affichage manuellement.
+            // Web Push : notification avec icône — même logique
+            // que sendToToken, le SDK affiche avec le bon logo.
             $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type);
         }
 
@@ -271,34 +272,71 @@ class FcmService
     }
 
     /**
-     * Construit le bloc `webpush` **sans sous-clé `notification`**.
+     * Construit le bloc `webpush` **avec sous-clé `notification`** et
+     * l'icône explicite du restaurant.
      *
-     * Quand un message FCM contient à la fois `notification` (niveau racine)
-     * et `webpush.notification`, le SDK Firebase du navigateur affiche
-     * automatiquement une notification *avant* que le service worker
-     * `onBackgroundMessage` ne s'exécute — le SW en crée ensuite une
-     * deuxième. Les deux cohabitent si les tags diffèrent, ou la première
-     * (automatique) écrase la seconde si le tag est identique. Dans tous les
-     * cas, l'icône de la notification automatique est celle du manifest PWA
-     * (le rond gris « M »), car `notification.icon` de premier niveau n'est
-     * pas renseigné.
+     * ── Pourquoi c'est indispensable ──────────────────────────────────
+     * Sans `webpush.notification`, le message arrive en data-only. Les
+     * navigateurs mobiles (Chrome Android en particulier) ne garantissent
+     * PAS de réveiller le service worker pour les data-only pushes quand
+     * le navigateur est en arrière-plan profond ou complètement fermé.
+     * Résultat : la notification n'apparaît pas de manière aléatoire.
      *
-     * Solution : ne PAS mettre de `notification` dans le bloc `webpush`.
-     * Le message FCM arrive alors comme un data-only push sur le Web,
-     * intercepté uniquement par `onBackgroundMessage` du service worker,
-     * qui construit la notification avec le `restaurant_logo` comme icône.
+     * Avec `webpush.notification`, le navigateur traite le push comme une
+     * vraie notification et la délivre de manière fiable, même quand le
+     * SW est endormi. L'icône est définie ici (logo du restaurant ou
+     * fallback), donc plus de rond gris « M » du manifest.
      *
-     * Les plateformes natives (Android/iOS) continuent de recevoir le bloc
-     * `notification` de premier niveau + leurs overrides respectifs.
+     * ── Pas de doublon ───────────────────────────────────────────────
+     * Il n'y a PAS de bloc `notification` de premier niveau dans le
+     * message : Android et iOS utilisent leurs blocs spécifiques
+     * (`android.notification`, `apns`). `webpush.notification` est
+     * indépendant et n'affecte que les navigateurs.
      *
      * @param  array<string, string>  $data
      */
     public static function buildWebpushPayload(array $notification, array $data, string $type, ?string $imageUrl = null): array
     {
+        // Icône : logo du restaurant, ou fallback vers l'icône de l'app.
+        // Les URL ngrok (dev) ne sont pas accessibles en production.
+        $icon = $data['restaurant_logo'] ?? null;
+        if ($icon && str_contains($icon, 'ngrok')) {
+            $icon = null;
+        }
+
+        $fallbackIconBase = rtrim(config('services.firebase.frontend_url', 'https://miva-fid-app.vercel.app'), '/');
+
+        $tag = $data['notification_id'] ?? $type;
+
+        $webNotification = [
+            'title' => $notification['title'] ?? 'Miva Fid',
+            'body'  => $notification['body'] ?? '',
+            'icon'  => $icon ?: "{$fallbackIconBase}/icons/Icon-192.png",
+            'tag'   => $tag,
+        ];
+
+        // Image (campagne, etc.)
+        $image = $imageUrl ?: ($data['image_url'] ?? null);
+        if ($image && ! str_contains($image, 'ngrok')) {
+            $webNotification['image'] = $image;
+        }
+
+        // Badge (petite icône monochrome affichée sur Android Chrome)
+        $webNotification['badge'] = "{$fallbackIconBase}/icons/badge-96.png";
+
+        // Ré-alerter l'utilisateur même si un push avec le même tag existe déjà
+        if (! empty($data['notification_id'])) {
+            $webNotification['renotify'] = true;
+        }
+
+        $webNotification['vibrate'] = [200, 100, 200];
+
         return [
             'headers' => [
                 'Urgency' => 'high',
+                'TTL'     => '86400', // Rétention 24h si l'appareil est hors ligne
             ],
+            'notification' => $webNotification,
             'fcm_options' => [
                 'link' => self::resolveWebTargetPath($type, $data),
             ],

@@ -66,6 +66,10 @@ return [
         // jeton est rejeté avec « Token Firebase invalide ».
         'project_id' => env('FIREBASE_PROJECT_ID', ''),
 
+        // URL du frontend PWA — utilisée comme base pour les icônes de
+        // fallback dans les push Web (voir FcmService::buildWebpushPayload).
+        'frontend_url' => env('FIREBASE_FRONTEND_URL', 'https://miva-fid-app.vercel.app'),
+
         // Chemin du compte de service (FCM) ou contenu JSON/base64 via env.
         'credentials' => (function () {
             if ($json = env('FIREBASE_CREDENTIALS_JSON')) {
