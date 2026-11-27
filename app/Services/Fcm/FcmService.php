@@ -223,7 +223,8 @@ class FcmService
      */
     public static function buildWebpushPayload(array $notification, array $data, string $type, ?string $imageUrl = null): array
     {
-        $icon = ! empty($data['restaurant_logo']) ? $data['restaurant_logo'] : '/icons/Icon-192.png';
+        $rawLogo = $data['restaurant_logo'] ?? '';
+        $icon = ($rawLogo !== '' && ! str_contains($rawLogo, 'ngrok')) ? $rawLogo : null;
 
         $webNotification = array_filter([
             'title' => $notification['title'] ?? null,
