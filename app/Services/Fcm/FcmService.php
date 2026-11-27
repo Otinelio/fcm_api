@@ -84,27 +84,62 @@ class FcmService
 
         if (! empty($notification)) {
             $nativeImage = $imageUrl ?: ($normalizedData['restaurant_logo'] ?? null);
-            $message['notification'] = $notification;
-            if ($nativeImage) {
-                $message['notification']['image'] = $nativeImage;
+
+            // ── PAS de bloc `notification` de premier niveau ─────────
+            // Le bloc `notification` de premier niveau provoque un
+            // affichage automatique par le SDK Firebase sur TOUTES les
+            // plateformes, y compris le Web. Sur le Web, l'icône
+            // utilisée est celle du manifest PWA (le rond gris « M »)
+            // car `notification.icon` n'est pas renseigné. Même en
+            // définissant `onBackgroundMessage`, le SDK crée sa propre
+            // notification en plus de celle du service worker.
+            //
+            // Solution : title/body sont déjà dans `data` (ajoutés par
+            // les appelants). On les passe UNIQUEMENT via les blocs
+            // spécifiques à chaque plateforme (`android.notification`,
+            // `apns`, `webpush`) pour garder le contrôle total.
+
+            // Copier title/body dans data s'ils n'y sont pas déjà
+            if (! isset($normalizedData['title']) && ! empty($notification['title'])) {
+                $normalizedData['title'] = $notification['title'];
+                $message['data']['title'] = $notification['title'];
             }
+            if (! isset($normalizedData['body']) && ! empty($notification['body'])) {
+                $normalizedData['body'] = $notification['body'];
+                $message['data']['body'] = $notification['body'];
+            }
+
             $message['android'] = [
                 'priority' => 'high',
-                'notification' => [
+                'notification' => array_filter([
+                    'title' => $notification['title'] ?? null,
+                    'body' => $notification['body'] ?? null,
                     'sound' => 'default',
                     'channel_id' => 'high_importance_channel',
-                    ...($nativeImage ? ['image' => $nativeImage] : []),
-                ],
+                    'image' => $nativeImage,
+                ]),
             ];
             $message['apns'] = [
+                'headers' => [
+                    'apns-priority' => '10',
+                ],
                 'payload' => [
                     'aps' => [
+                        'alert' => array_filter([
+                            'title' => $notification['title'] ?? null,
+                            'body' => $notification['body'] ?? null,
+                        ]),
                         'sound' => 'default',
                         'mutable-content' => 1,
                     ],
                 ],
                 ...($nativeImage ? ['fcm_options' => ['image' => $nativeImage]] : []),
             ];
+
+            // ── Web Push : data-only (pas de sous-clé `notification`) ─
+            // Le service worker reçoit le message via `onBackgroundMessage`,
+            // lit title/body/icon depuis `payload.data`, et appelle
+            // `showNotification()` avec le logo du restaurant comme icône.
             $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type, $imageUrl);
         }
 
@@ -159,21 +194,41 @@ class FcmService
         ];
 
         if (! empty($notification)) {
-            $message['notification'] = $notification;
+            // Copier title/body dans data s'ils n'y sont pas déjà
+            if (! isset($normalizedData['title']) && ! empty($notification['title'])) {
+                $normalizedData['title'] = $notification['title'];
+                $message['data']['title'] = $notification['title'];
+            }
+            if (! isset($normalizedData['body']) && ! empty($notification['body'])) {
+                $normalizedData['body'] = $notification['body'];
+                $message['data']['body'] = $notification['body'];
+            }
+
             $message['android'] = [
                 'priority' => 'high',
-                'notification' => [
+                'notification' => array_filter([
+                    'title' => $notification['title'] ?? null,
+                    'body' => $notification['body'] ?? null,
                     'sound' => 'default',
                     'channel_id' => 'high_importance_channel',
-                ],
+                ]),
             ];
             $message['apns'] = [
+                'headers' => [
+                    'apns-priority' => '10',
+                ],
                 'payload' => [
                     'aps' => [
+                        'alert' => array_filter([
+                            'title' => $notification['title'] ?? null,
+                            'body' => $notification['body'] ?? null,
+                        ]),
                         'sound' => 'default',
                     ],
                 ],
             ];
+            // Web Push : pas de sous-clé `notification` — même logique
+            // que sendToToken, le SW gère l'affichage manuellement.
             $message['webpush'] = self::buildWebpushPayload($notification, $normalizedData, $type);
         }
 
@@ -216,32 +271,34 @@ class FcmService
     }
 
     /**
-     * Construit le bloc `webpush` pour un rendu optimal des notifications PWA
-     * (icône Miva Fid, badge, image campagne, priorité haute et lien de clic).
+     * Construit le bloc `webpush` **sans sous-clé `notification`**.
+     *
+     * Quand un message FCM contient à la fois `notification` (niveau racine)
+     * et `webpush.notification`, le SDK Firebase du navigateur affiche
+     * automatiquement une notification *avant* que le service worker
+     * `onBackgroundMessage` ne s'exécute — le SW en crée ensuite une
+     * deuxième. Les deux cohabitent si les tags diffèrent, ou la première
+     * (automatique) écrase la seconde si le tag est identique. Dans tous les
+     * cas, l'icône de la notification automatique est celle du manifest PWA
+     * (le rond gris « M »), car `notification.icon` de premier niveau n'est
+     * pas renseigné.
+     *
+     * Solution : ne PAS mettre de `notification` dans le bloc `webpush`.
+     * Le message FCM arrive alors comme un data-only push sur le Web,
+     * intercepté uniquement par `onBackgroundMessage` du service worker,
+     * qui construit la notification avec le `restaurant_logo` comme icône.
+     *
+     * Les plateformes natives (Android/iOS) continuent de recevoir le bloc
+     * `notification` de premier niveau + leurs overrides respectifs.
      *
      * @param  array<string, string>  $data
      */
     public static function buildWebpushPayload(array $notification, array $data, string $type, ?string $imageUrl = null): array
     {
-        $rawLogo = $data['restaurant_logo'] ?? '';
-        $icon = ($rawLogo !== '' && ! str_contains($rawLogo, 'ngrok')) ? $rawLogo : null;
-
-        $webNotification = array_filter([
-            'title' => $notification['title'] ?? null,
-            'body' => $notification['body'] ?? null,
-            'icon' => $icon,
-            'badge' => '/icons/badge-96.png',
-            'image' => $imageUrl,
-            'tag' => $data['notification_id'] ?? $type,
-            'renotify' => isset($data['notification_id']),
-            'vibrate' => [200, 100, 200],
-        ], static fn ($value) => $value !== null && $value !== '');
-
         return [
             'headers' => [
                 'Urgency' => 'high',
             ],
-            'notification' => $webNotification,
             'fcm_options' => [
                 'link' => self::resolveWebTargetPath($type, $data),
             ],
