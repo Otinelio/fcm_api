@@ -17,3 +17,7 @@ Route::redirect('/login', '/admin/login')->name('login');
 Route::get('/r/{identifier}/{platform}', [\App\Http\Controllers\SocialRedirectController::class, 'redirect'])
     ->name('social.redirect');
 
+// Redirection HTTP 302 instantanée pour les QR codes pré-imprimés
+Route::get('/q/{code}', [\App\Http\Controllers\Api\QrManagerController::class, 'redirect'])
+    ->name('qr.redirect');
+

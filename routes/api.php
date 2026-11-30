@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\MerchantCampaignController;
 use App\Http\Controllers\Api\MerchantDashboardController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PingController;
+use App\Http\Controllers\Api\QrManagerController;
 use App\Http\Controllers\Api\ProximitySettingsController;
 use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\RestaurantAuthController;
@@ -193,6 +194,21 @@ Route::middleware(['auth:sanctum', 'client.only'])->prefix('notifications')->gro
 
 // Redirection directe vers les réseaux sociaux des établissements
 Route::get('/r/{identifier}/{platform}', [SocialRedirectController::class, 'redirect']);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Espace Gestionnaire de QR Codes Pré-imprimés & Dynamiques
+// ─────────────────────────────────────────────────────────────────────────────
+Route::prefix('qr-manager')->group(function () {
+    Route::post('/login', [QrManagerController::class, 'login']);
+    Route::get('/resolve/{code}', [QrManagerController::class, 'show']);
+
+    Route::middleware(['auth:sanctum'])->group(function () {
+        Route::get('/codes', [QrManagerController::class, 'index']);
+        Route::post('/generate-batch', [QrManagerController::class, 'generateBatch']);
+        Route::post('/assign', [QrManagerController::class, 'assign']);
+        Route::patch('/codes/{code}/status', [QrManagerController::class, 'updateStatus']);
+    });
+});
 
 // Service CORS-friendly des médias stockés sur le disque public (logos, avatars,
 // campagnes) : évite le blocage CORS Nginx sur /storage et permet aux apps Web
