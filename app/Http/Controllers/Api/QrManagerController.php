@@ -188,7 +188,7 @@ class QrManagerController extends Controller
     /**
      * Consultation d'un QR code par son code court.
      */
-    public function show(string $code): JsonResponse
+    public function show(Request $request, string $code): JsonResponse
     {
         $clean = $this->normalizeCode($code);
         $qr = ManagedQrCode::whereRaw('UPPER(code) = ?', [$clean])->first();
@@ -198,6 +198,11 @@ class QrManagerController extends Controller
                 'message' => 'QR Code non trouvé.',
                 'code' => $clean,
             ], 404);
+        }
+
+        if ($request->boolean('track') && $qr->isConfigured()) {
+            $qr->recordScan();
+            $qr->refresh();
         }
 
         return response()->json([
