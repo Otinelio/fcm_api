@@ -517,7 +517,13 @@ class RestaurantAuthController extends Controller
 
         $restaurant = Restaurant::where(isset($request->phone) ? 'phone' : 'email', $identifier)->first();
 
-        if ($restaurant && $restaurant->isOAuthUser()) {
+        if (! $restaurant) {
+            return response()->json([
+                'message' => 'Si un compte existe avec cet identifiant, un code de réinitialisation a été envoyé.',
+            ]);
+        }
+
+        if ($restaurant->isOAuthUser()) {
             return response()->json([
                 'message' => $restaurant->authMethodDeniedMessage(),
             ], 403);
@@ -525,11 +531,12 @@ class RestaurantAuthController extends Controller
 
         $otp = (string) random_int(100000, 999999);
 
-        Cache::put('otp_reset_merchant_'.$identifier, $otp, now()->addMinutes(10));
+        Cache::put('otp_reset_merchant_'.$identifier, hash('sha256', $otp), now()->addMinutes(10));
+        Cache::put('otp_reset_merchant_attempts_'.$identifier, 0, now()->addMinutes(10));
 
         app(OtpDeliveryService::class)->send($identifier, $otp);
 
-        $response = ['message' => 'Un code de réinitialisation a été envoyé.'];
+        $response = ['message' => 'Si un compte existe avec cet identifiant, un code de réinitialisation a été envoyé.'];
 
         if (config('app.debug')) {
             $response['debug_otp'] = $otp;
@@ -541,9 +548,39 @@ class RestaurantAuthController extends Controller
     public function verifyResetOtp(VerifyResetOtpRestaurantRequest $request): JsonResponse
     {
         $identifier = $request->phone ?? $request->email;
-        $cachedOtp = Cache::get('otp_reset_merchant_'.$identifier);
+        $otpKey = 'otp_reset_merchant_'.$identifier;
+        $attemptsKey = 'otp_reset_merchant_attempts_'.$identifier;
 
-        if (! $cachedOtp || $cachedOtp !== $request->otp) {
+        $cachedHash = Cache::get($otpKey);
+        if (! $cachedHash) {
+            return response()->json([
+                'message' => 'Le code de réinitialisation est invalide ou a expiré.',
+            ], 400);
+        }
+
+        $attempts = (int) Cache::get($attemptsKey, 0);
+        if ($attempts >= 5) {
+            Cache::forget($otpKey);
+            Cache::forget($attemptsKey);
+
+            return response()->json([
+                'message' => 'Trop de tentatives. Veuillez demander un nouveau code.',
+            ], 429);
+        }
+
+        if (! hash_equals($cachedHash, hash('sha256', $request->otp))) {
+            $newAttempts = $attempts + 1;
+            if ($newAttempts >= 5) {
+                Cache::forget($otpKey);
+                Cache::forget($attemptsKey);
+
+                return response()->json([
+                    'message' => 'Trop de tentatives. Veuillez demander un nouveau code.',
+                ], 429);
+            }
+
+            Cache::put($attemptsKey, $newAttempts, now()->addMinutes(10));
+
             return response()->json([
                 'message' => 'Le code de réinitialisation est invalide ou a expiré.',
             ], 400);
@@ -551,7 +588,8 @@ class RestaurantAuthController extends Controller
 
         $resetToken = (string) Str::uuid();
         Cache::put('reset_token_merchant_'.$identifier, $resetToken, now()->addMinutes(15));
-        Cache::forget('otp_reset_merchant_'.$identifier);
+        Cache::forget($otpKey);
+        Cache::forget($attemptsKey);
 
         return response()->json([
             'message' => 'Code vérifié avec succès.',

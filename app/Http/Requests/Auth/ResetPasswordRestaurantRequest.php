@@ -14,6 +14,10 @@ class ResetPasswordRestaurantRequest extends FormRequest
 
     protected function prepareForValidation()
     {
+        if ($this->has('email') && is_string($this->email)) {
+            $this->merge(['email' => mb_strtolower(trim($this->email))]);
+        }
+
         if ($this->has('phone') && ! empty($this->phone)) {
             $parser = app(PhoneParser::class);
             $normalized = $parser->normalize($this->phone);

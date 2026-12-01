@@ -14,6 +14,10 @@ class ForgotPasswordRestaurantRequest extends FormRequest
 
     protected function prepareForValidation()
     {
+        if ($this->has('email') && is_string($this->email)) {
+            $this->merge(['email' => mb_strtolower(trim($this->email))]);
+        }
+
         if ($this->has('phone') && ! empty($this->phone)) {
             $parser = app(PhoneParser::class);
             $normalized = $parser->normalize($this->phone);
@@ -26,8 +30,8 @@ class ForgotPasswordRestaurantRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'phone' => ['required_without:email', 'string', 'phone:AUTO,INTERNATIONAL', 'exists:restaurants,phone'],
-            'email' => ['required_without:phone', 'email', 'exists:restaurants,email'],
+            'phone' => ['required_without:email', 'string', 'phone:AUTO,INTERNATIONAL'],
+            'email' => ['required_without:phone', 'email'],
         ];
     }
 

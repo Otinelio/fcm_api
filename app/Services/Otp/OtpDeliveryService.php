@@ -34,13 +34,16 @@ class OtpDeliveryService
 
     public function send(string $identifier, string $code): void
     {
-        if ($this->shouldSkipRealDelivery()) {
+        if (str_contains($identifier, '@')) {
+            if (App::environment('testing')) {
+                return;
+            }
+            $this->sendEmail($identifier, $code);
+
             return;
         }
 
-        if (str_contains($identifier, '@')) {
-            $this->sendEmail($identifier, $code);
-
+        if ($this->shouldSkipRealDelivery()) {
             return;
         }
 
@@ -64,12 +67,6 @@ class OtpDeliveryService
 
     private function sendEmail(string $email, string $code): void
     {
-        // Tenter l'envoi Email via Zavu.dev
-        if ($this->zavuMail()->send($email, $code)) {
-            return;
-        }
-
-        // Repli sur Laravel Mail (Resend / SMTP)
         try {
             Mail::to($email)->send(new OtpCodeMail($code));
         } catch (Throwable $e) {
