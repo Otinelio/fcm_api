@@ -10,6 +10,7 @@ use App\Http\Requests\Auth\ResetPasswordRestaurantRequest;
 use App\Http\Requests\Auth\SocialLoginRequest;
 use App\Http\Requests\Auth\UpdateBusinessInfoRequest;
 use App\Http\Requests\Auth\UpdateLogoRequest;
+use App\Http\Requests\Auth\ValidateMerchantStep1Request;
 use App\Http\Requests\Auth\VerifyResetOtpRestaurantRequest;
 use App\Models\Restaurant;
 use App\Services\Auth\SocialAuthService;
@@ -45,14 +46,32 @@ class RestaurantAuthController extends Controller
     // ─────────────────────────────────────────────────────────
 
     /**
+     * POST /api/auth/merchant/validate-step1
+     *
+     * Pré-valide les informations du commerce (nom unique, catégorie, téléphone unique)
+     * avant de laisser le marchand configurer son programme et créer son compte.
+     */
+    public function validateStep1(ValidateMerchantStep1Request $request): JsonResponse
+    {
+        return response()->json([
+            'valid' => true,
+            'message' => 'Informations du commerce valides.',
+        ]);
+    }
+
+    /**
      * POST /api/auth/merchant/register
      */
     public function register(RegisterRestaurantRequest $request): JsonResponse
     {
-        $restaurant = Restaurant::create([
-            'email' => $request->email,
-            'password' => $request->password, // Cast 'hashed' dans le modèle
-        ]);
+        $businessInfo = $request->validated('business_info') ?? [];
+
+        $restaurant = DB::transaction(function () use ($request, $businessInfo) {
+            return Restaurant::create(array_merge([
+                'email' => $request->email,
+                'password' => $request->password, // Cast 'hashed' dans le modèle
+            ], $businessInfo));
+        });
 
         $token = $restaurant->createToken('merchant-app')->plainTextToken;
 
@@ -147,6 +166,14 @@ class RestaurantAuthController extends Controller
             );
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 403);
+        }
+
+        $businessInfo = $request->validated('business_info') ?? [];
+        if ($businessInfo !== [] && ($isNew || empty($restaurant->name))) {
+            DB::transaction(function () use ($restaurant, $businessInfo) {
+                $restaurant->update($businessInfo);
+            });
+            $restaurant->refresh();
         }
 
         $token = $restaurant->createToken('merchant-app')->plainTextToken;

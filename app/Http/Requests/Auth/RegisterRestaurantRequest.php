@@ -13,23 +13,20 @@ class RegisterRestaurantRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
-            // L'écran d'inscription marchand ne collecte que email + password
-            // (le téléphone et le reste des infos business arrivent au step1,
-            // via PUT /auth/merchant/profile).
+        return array_merge([
             'email' => ['required', 'email', 'max:255', 'unique:restaurants,email'],
             'password' => ['required', 'string', 'min:8'],
-        ];
+        ], UpdateBusinessInfoRequest::prefixedStep1Rules());
     }
 
     public function messages(): array
     {
-        return [
+        return array_merge([
             'email.required' => 'L\'adresse email est obligatoire.',
             'email.email' => 'L\'adresse email n\'est pas valide.',
             'email.unique' => 'Un compte existe déjà avec cette adresse email.',
             'password.required' => 'Le mot de passe est obligatoire.',
             'password.min' => 'Le mot de passe doit contenir au moins 8 caractères.',
-        ];
+        ], UpdateBusinessInfoRequest::prefixedStep1Messages());
     }
 }

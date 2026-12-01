@@ -61,6 +61,7 @@ Route::prefix('auth')->group(function () {
 
 Route::prefix('auth/merchant')->group(function () {
     // Routes publiques
+    Route::post('/validate-step1', [RestaurantAuthController::class, 'validateStep1'])->middleware('throttle:10,1');
     Route::post('/register', [RestaurantAuthController::class, 'register'])->middleware('throttle:5,1');
     Route::post('/login', [RestaurantAuthController::class, 'login'])->middleware('throttle:60,1');
     Route::post('/social', [RestaurantAuthController::class, 'socialLogin']);
