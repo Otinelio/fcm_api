@@ -1541,10 +1541,33 @@ class MerchantDashboardController extends Controller
             );
         }
 
+        $startOfWeek = now()->startOfWeek();
+        $qrNewClientsWeek = LoyaltyCard::where('restaurant_id', $restaurant->id)
+            ->where('created_at', '>=', $startOfWeek)
+            ->count();
+        $qrNewClientsMonth = LoyaltyCard::where('restaurant_id', $restaurant->id)
+            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+            ->count();
+        $qrValidationsWeek = (int) DB::table('loyalty_transactions')
+            ->whereIn('loyalty_card_id', $cardIds)
+            ->whereIn('type', ['stamp', 'cashback_earn'])
+            ->where('status', 'valid')
+            ->where('created_at', '>=', $startOfWeek)
+            ->count();
+        $qrValidationsMonth = (int) DB::table('loyalty_transactions')
+            ->whereIn('loyalty_card_id', $cardIds)
+            ->whereIn('type', ['stamp', 'cashback_earn'])
+            ->where('status', 'valid')
+            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+            ->count();
+
         return response()->json([
             'total_clients' => $cardIds->count(),
             'stamps_today' => $stampsToday,
             'stamps_this_month' => $stampsThisMonth,
+            'qr_week_count' => $qrValidationsWeek + $qrNewClientsWeek,
+            'qr_month_count' => $qrValidationsMonth + $qrNewClientsMonth,
+            'qr_new_clients_count' => $qrNewClientsWeek,
             'weekly_activity' => $weeklyActivity,
             'active_rewards' => LoyaltyCard::whereIn('id', $cardIds)
                 ->where('status', 'reward_available')
