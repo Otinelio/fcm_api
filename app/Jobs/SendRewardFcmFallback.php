@@ -25,16 +25,7 @@ class SendRewardFcmFallback implements ShouldQueue
 
     public function handle(FcmService $fcmService): void
     {
-        // Barrière n°1 : un ack est arrivé entre temps, pas besoin de FCM
-        if (Cache::has("reward_acked:{$this->rewardId}")) {
-            Log::info('Fallback FCM annulé : ack déjà reçu', [
-                'reward_id' => $this->rewardId,
-            ]);
-
-            return;
-        }
-
-        // Barrière n°2 : Verrou d'idempotence ATOMIQUE
+        // Verrou d'idempotence ATOMIQUE
         // Cache::add() ne réussit que si la clé n'existait pas encore.
         // Si deux exécutions du job arrivent en même temps (retry concurrent), une seule passera ce verrou.
         $lockAcquired = Cache::add(

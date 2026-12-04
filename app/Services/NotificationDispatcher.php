@@ -102,7 +102,7 @@ class NotificationDispatcher
 
         $notification = $this->recordOnly($recipient, $type, $title, $body, $enrichedData);
 
-        if (self::PUSH_ENABLED_TYPES[$type] ?? false) {
+        if (self::PUSH_ENABLED_TYPES[$type] ?? true) {
             $this->pushToRecipient($recipient, $type, $title, $body, array_merge($enrichedData, ['notification_id' => (string) $notification->id]));
         }
 

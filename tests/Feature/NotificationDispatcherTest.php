@@ -58,7 +58,7 @@ class NotificationDispatcherTest extends TestCase
         ]);
     }
 
-    public function test_send_records_in_app_only_and_skips_push_for_types_without_push(): void
+    public function test_send_records_in_app_and_always_sends_push_for_any_type(): void
     {
         $restaurant = Restaurant::create([
             'name' => 'Chez Awa',
@@ -69,14 +69,17 @@ class NotificationDispatcherTest extends TestCase
         $restaurant->deviceTokens()->create(['token' => 'tok-restaurant-1', 'platform' => 'android']);
 
         $this->mock(FcmService::class, function ($mock) {
-            $mock->shouldNotReceive('sendToToken');
+            $mock->shouldReceive('sendToToken')
+                ->once()
+                ->withArgs(fn ($token) => $token === 'tok-restaurant-1')
+                ->andReturn(true);
         });
 
         app(NotificationDispatcher::class)->send(
             $restaurant,
             'internal_audit',
             'Journal interne 📋',
-            'Événement système enregistré sans push.',
+            'Événement système enregistré avec push.',
         );
 
         $this->assertDatabaseHas('notifications', [
