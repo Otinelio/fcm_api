@@ -1416,77 +1416,46 @@ class MerchantDashboardController extends Controller
 
         $cardIds = LoyaltyCard::where('restaurant_id', $restaurant->id)->pluck('id');
 
+        $startOfMonth = now()->startOfMonth();
+        $endOfMonth = now()->endOfMonth();
+        $todayStart = now()->startOfDay();
+        $todayEnd = now()->endOfDay();
+        $w1End = $startOfMonth->copy()->addDays(6)->endOfDay();
+        $w2Start = $startOfMonth->copy()->addDays(7)->startOfDay();
+        $w2End = $startOfMonth->copy()->addDays(13)->endOfDay();
+        $w3Start = $startOfMonth->copy()->addDays(14)->startOfDay();
+        $w3End = $startOfMonth->copy()->addDays(20)->endOfDay();
+        $w4Start = $startOfMonth->copy()->addDays(21)->startOfDay();
+
         // Seuls les vrais gains comptent : type `stamp` (tampons ET points,
         // même type interne) — les lignes `cycle_completed` et `cashback_*`
         // ne sont pas des tampons. Une reversal du jour compense son gain
-        // (net = ce que le marchand a réellement accordé aujourd'hui).
-        $stampsToday = (int) (DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->whereIn('type', ['stamp', 'stamp_reversal'])
-            ->where('status', 'valid')
-            ->whereDate('created_at', now()->toDateString())
-            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'stamp' THEN 1 ELSE -1 END), 0) as total")
-            ->value('total'));
-        if ($stampsToday < 0) {
-            $stampsToday = 0;
-        }
-
-        $startOfMonth = now()->startOfMonth();
-        $endOfMonth = now()->endOfMonth();
-
-        $stampsThisMonth = (int) (DB::table('loyalty_transactions')
+        // (net = ce que le marchand a réellement accordé).
+        // Une seule requête agrégée remplace 6 requêtes séquentielles.
+        $txAgg = DB::table('loyalty_transactions')
             ->whereIn('loyalty_card_id', $cardIds)
             ->whereIn('type', ['stamp', 'stamp_reversal'])
             ->where('status', 'valid')
             ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'stamp' THEN 1 ELSE -1 END), 0) as total")
-            ->value('total'));
-        if ($stampsThisMonth < 0) {
-            $stampsThisMonth = 0;
-        }
+            ->selectRaw(
+                "COALESCE(SUM(CASE WHEN created_at BETWEEN ? AND ? THEN (CASE WHEN type = 'stamp' THEN 1 ELSE -1 END) ELSE 0 END), 0) as stamps_today,
+                 COALESCE(SUM(CASE WHEN type = 'stamp' THEN 1 ELSE -1 END), 0) as stamps_month,
+                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at <= ? THEN 1 ELSE 0 END), 0) as w1,
+                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w2,
+                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w3,
+                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at >= ? THEN 1 ELSE 0 END), 0) as w4",
+                [$todayStart, $todayEnd, $w1End, $w2Start, $w2End, $w3Start, $w3End, $w4Start]
+            )
+            ->first();
 
-        // Activité hebdomadaire réelle du mois en cours (semaines 1 à 4)
-        $w1 = (int) (DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->where('type', 'stamp')
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [
-                $startOfMonth->copy(),
-                $startOfMonth->copy()->addDays(6)->endOfDay(),
-            ])
-            ->count());
-
-        $w2 = (int) (DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->where('type', 'stamp')
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [
-                $startOfMonth->copy()->addDays(7)->startOfDay(),
-                $startOfMonth->copy()->addDays(13)->endOfDay(),
-            ])
-            ->count());
-
-        $w3 = (int) (DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->where('type', 'stamp')
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [
-                $startOfMonth->copy()->addDays(14)->startOfDay(),
-                $startOfMonth->copy()->addDays(20)->endOfDay(),
-            ])
-            ->count());
-
-        $w4 = (int) (DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->where('type', 'stamp')
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [
-                $startOfMonth->copy()->addDays(21)->startOfDay(),
-                $endOfMonth,
-            ])
-            ->count());
-
-        $weeklyActivity = [$w1, $w2, $w3, $w4];
+        $stampsToday = max(0, (int) ($txAgg->stamps_today ?? 0));
+        $stampsThisMonth = max(0, (int) ($txAgg->stamps_month ?? 0));
+        $weeklyActivity = [
+            (int) ($txAgg->w1 ?? 0),
+            (int) ($txAgg->w2 ?? 0),
+            (int) ($txAgg->w3 ?? 0),
+            (int) ($txAgg->w4 ?? 0),
+        ];
 
         $recent = LoyaltyCard::query()
             ->with('client')
