@@ -34,7 +34,10 @@ class SocialAuthService
             throw new \RuntimeException('Erreur serveur : FIREBASE_PROJECT_ID non configuré.');
         }
 
-        $verifier = IdTokenVerifier::createWithProjectId($projectId);
+        $verifier = IdTokenVerifier::createWithProjectIdAndCache(
+            $projectId,
+            new LaravelPsr6CachePool(),
+        );
 
         try {
             // La tolérance d'horloge évite les rejets « token used too early »
