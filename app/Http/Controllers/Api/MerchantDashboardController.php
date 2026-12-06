@@ -84,45 +84,62 @@ class MerchantDashboardController extends Controller
             default => $query->orderByRaw('COALESCE(last_activity_at, created_at) DESC'),
         };
 
-        $cards = $query->get();
-
-        // Filtre de niveau en PHP : le niveau courant est résolu depuis les
-        // paliers du programme (LoyaltyTierService), ce n'est pas une colonne
-        // requêtable en SQL. Les listes restant par-commerce, le volume reste
-        // raisonnable.
-        if ($levelKey = trim((string) $request->query('level', ''))) {
-            $cards = $cards
-                ->filter(function (LoyaltyCard $card) use ($levelKey) {
-                    $cardLevel = $card->level;
-                    if (! $cardLevel) {
-                        return false;
-                    }
-                    $key = $cardLevel['key'] ?? '';
-                    $name = mb_strtolower(trim((string) ($cardLevel['name'] ?? '')));
-                    $target = mb_strtolower(trim($levelKey));
-
-                    return $key === $target || $name === $target;
-                })
-                ->values();
-        }
-
-        // Segmentation marchand par cashback cumulé à vie (spec §7) —
-        // indépendant de la base de progression choisie (`cashback_tier_basis`) :
-        // le cumul historique sert toujours de repère pour le marchand, même
-        // si l'affichage client suit le solde.
-        if (($minLifetimeCashback = (float) $request->query('min_lifetime_cashback', 0)) > 0) {
-            $tierService = app(LoyaltyTierService::class);
-            $cards = $cards
-                ->filter(fn (LoyaltyCard $card) => $tierService->lifetimeCashback($card) >= $minLifetimeCashback)
-                ->values();
-        }
-
         $perPage = (int) $request->query('per_page', 25);
         if ($perPage < 1) {
             $perPage = 25;
         }
         $perPage = min($perPage, 100);
         $page = max((int) $request->query('page', 1), 1);
+
+        $levelKey = trim((string) $request->query('level', ''));
+        $minLifetimeCashback = (float) $request->query('min_lifetime_cashback', 0);
+
+        // Chemin rapide SQL : sans filtre PHP (`level` ou `min_lifetime_cashback`),
+        // on pagine directement en base au lieu d'hydrater tous les clients.
+        if ($levelKey === '' && $minLifetimeCashback <= 0) {
+            $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+            return response()->json([
+                'data' => collect($paginator->items())
+                    ->map(fn (LoyaltyCard $card) => $this->cardData($card))
+                    ->all(),
+                'meta' => [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => max(1, $paginator->lastPage()),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                ],
+            ]);
+        }
+
+        $cards = $query->get();
+
+        // Filtre de niveau en PHP : le niveau courant est résolu depuis les
+        // paliers du programme (LoyaltyTierService), ce n'est pas une colonne
+        // requêtable en SQL.
+        if ($levelKey !== '') {
+            $target = mb_strtolower($levelKey);
+            $cards = $cards
+                ->filter(function (LoyaltyCard $card) use ($target) {
+                    $cardLevel = $card->level;
+                    if (! $cardLevel) {
+                        return false;
+                    }
+                    $key = $cardLevel['key'] ?? '';
+                    $name = mb_strtolower(trim((string) ($cardLevel['name'] ?? '')));
+
+                    return $key === $target || $name === $target;
+                })
+                ->values();
+        }
+
+        // Segmentation marchand par cashback cumulé à vie (spec §7)
+        if ($minLifetimeCashback > 0) {
+            $tierService = app(LoyaltyTierService::class);
+            $cards = $cards
+                ->filter(fn (LoyaltyCard $card) => $tierService->lifetimeCashback($card) >= $minLifetimeCashback)
+                ->values();
+        }
 
         return response()->json([
             'data' => $cards
@@ -1414,10 +1431,9 @@ class MerchantDashboardController extends Controller
     {
         $restaurant = $this->restaurant($request);
 
-        $cardIds = LoyaltyCard::where('restaurant_id', $restaurant->id)->pluck('id');
-
         $startOfMonth = now()->startOfMonth();
         $endOfMonth = now()->endOfMonth();
+        $startOfWeek = now()->startOfWeek();
         $todayStart = now()->startOfDay();
         $todayEnd = now()->endOfDay();
         $w1End = $startOfMonth->copy()->addDays(6)->endOfDay();
@@ -1426,25 +1442,47 @@ class MerchantDashboardController extends Controller
         $w3Start = $startOfMonth->copy()->addDays(14)->startOfDay();
         $w3End = $startOfMonth->copy()->addDays(20)->endOfDay();
         $w4Start = $startOfMonth->copy()->addDays(21)->startOfDay();
+        $minWindowStart = $startOfWeek->lt($startOfMonth) ? $startOfWeek : $startOfMonth;
 
-        // Seuls les vrais gains comptent : type `stamp` (tampons ET points,
-        // même type interne) — les lignes `cycle_completed` et `cashback_*`
-        // ne sont pas des tampons. Une reversal du jour compense son gain
-        // (net = ce que le marchand a réellement accordé).
-        // Une seule requête agrégée remplace 6 requêtes séquentielles.
-        $txAgg = DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->whereIn('type', ['stamp', 'stamp_reversal'])
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
+        // 1. Agrégat unique sur `loyalty_cards` (total, récompenses actives, nouveaux clients).
+        $cardsAgg = DB::table('loyalty_cards')
+            ->where('restaurant_id', $restaurant->id)
             ->selectRaw(
-                "COALESCE(SUM(CASE WHEN created_at BETWEEN ? AND ? THEN (CASE WHEN type = 'stamp' THEN 1 ELSE -1 END) ELSE 0 END), 0) as stamps_today,
-                 COALESCE(SUM(CASE WHEN type = 'stamp' THEN 1 ELSE -1 END), 0) as stamps_month,
-                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at <= ? THEN 1 ELSE 0 END), 0) as w1,
-                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w2,
-                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w3,
-                 COALESCE(SUM(CASE WHEN type = 'stamp' AND created_at >= ? THEN 1 ELSE 0 END), 0) as w4",
-                [$todayStart, $todayEnd, $w1End, $w2Start, $w2End, $w3Start, $w3End, $w4Start]
+                "COUNT(*) as total_clients,
+                 COALESCE(SUM(CASE WHEN status = 'reward_available' THEN 1 ELSE 0 END), 0) as active_rewards,
+                 COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) as new_clients_week,
+                 COALESCE(SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as new_clients_month",
+                [$startOfWeek, $startOfMonth, $endOfMonth]
+            )
+            ->first();
+
+        // 2. Agrégat unique sur `loyalty_transactions` via JOIN `loyalty_cards`
+        // (évite `pluck('id')` + `WHERE IN` géant et regroupe tampons + QR).
+        $txAgg = DB::table('loyalty_transactions as lt')
+            ->join('loyalty_cards as lc', 'lc.id', '=', 'lt.loyalty_card_id')
+            ->where('lc.restaurant_id', $restaurant->id)
+            ->whereIn('lt.type', ['stamp', 'stamp_reversal', 'cashback_earn'])
+            ->where('lt.status', 'valid')
+            ->where('lt.created_at', '>=', $minWindowStart)
+            ->selectRaw(
+                "COALESCE(SUM(CASE WHEN lt.type IN ('stamp', 'stamp_reversal') AND lt.created_at BETWEEN ? AND ? THEN (CASE WHEN lt.type = 'stamp' THEN 1 ELSE -1 END) ELSE 0 END), 0) as stamps_today,
+                 COALESCE(SUM(CASE WHEN lt.type IN ('stamp', 'stamp_reversal') AND lt.created_at BETWEEN ? AND ? THEN (CASE WHEN lt.type = 'stamp' THEN 1 ELSE -1 END) ELSE 0 END), 0) as stamps_month,
+                 COALESCE(SUM(CASE WHEN lt.type = 'stamp' AND lt.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w1,
+                 COALESCE(SUM(CASE WHEN lt.type = 'stamp' AND lt.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w2,
+                 COALESCE(SUM(CASE WHEN lt.type = 'stamp' AND lt.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w3,
+                 COALESCE(SUM(CASE WHEN lt.type = 'stamp' AND lt.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as w4,
+                 COALESCE(SUM(CASE WHEN lt.type IN ('stamp', 'cashback_earn') AND lt.created_at >= ? THEN 1 ELSE 0 END), 0) as qr_validations_week,
+                 COALESCE(SUM(CASE WHEN lt.type IN ('stamp', 'cashback_earn') AND lt.created_at BETWEEN ? AND ? THEN 1 ELSE 0 END), 0) as qr_validations_month",
+                [
+                    $todayStart, $todayEnd,
+                    $startOfMonth, $endOfMonth,
+                    $startOfMonth, $w1End,
+                    $w2Start, $w2End,
+                    $w3Start, $w3End,
+                    $w4Start, $endOfMonth,
+                    $startOfWeek,
+                    $startOfMonth, $endOfMonth,
+                ]
             )
             ->first();
 
@@ -1459,7 +1497,7 @@ class MerchantDashboardController extends Controller
 
         $recent = LoyaltyCard::query()
             ->with('client')
-            ->whereIn('id', $cardIds)
+            ->where('restaurant_id', $restaurant->id)
             ->whereNotNull('last_activity_at')
             ->orderByDesc('last_activity_at')
             ->limit(10)
@@ -1471,22 +1509,12 @@ class MerchantDashboardController extends Controller
             ])
             ->all();
 
-        // ── Progression par programme (dashboard marchand) ──────────────
-        // La carte "Répartition VIP" (par niveau de fidélité) suffit pour
-        // les Tampons. Pour les programmes Achats (points/spend) et
-        // Cashback, le niveau de fidélité n'est pas la donnée centrale :
-        // le client regarde son solde de points ou sa cagnotte FCFA. On
-        // expose donc une segmentation par seuil de points (Achats) et
-        // par tranche de solde cashback + solde total (Cashback), pour
-        // que le dashboard montre la progression réelle de la clientèle.
         $program = $restaurant->loyaltyProgram;
         $programType = $program?->type ?? 'stamps';
 
         $pointsDistribution = [];
         $cashbackDistribution = [];
         $cashbackTotalFcfa = 0;
-
-        $cards = LoyaltyCard::whereIn('id', $cardIds)->get();
 
         if (in_array($programType, ['points', 'spend'], true)) {
             $goals = $program?->tiers
@@ -1499,48 +1527,36 @@ class MerchantDashboardController extends Controller
             if ($goals === []) {
                 $goals = [(int) ($program?->config['goal'] ?? 10)];
             }
-            $pointsDistribution = $this->bucketByThresholds(
-                $cards->map(fn (LoyaltyCard $c) => (int) ($c->progress['stamps_current'] ?? 0))->all(),
-                $goals,
-            );
+            $progressValues = LoyaltyCard::where('restaurant_id', $restaurant->id)
+                ->select('progress')
+                ->get()
+                ->map(fn (LoyaltyCard $c) => (int) ($c->progress['stamps_current'] ?? 0))
+                ->all();
+            $pointsDistribution = $this->bucketByThresholds($progressValues, $goals);
         } elseif ($programType === 'cashback') {
-            $cashbackTotalFcfa = (int) $cards->sum('cashback_balance_fcfa');
-            $cashbackDistribution = $this->bucketByCashbackBrackets(
-                $cards->map(fn (LoyaltyCard $c) => (int) $c->cashback_balance_fcfa)->all(),
-            );
+            $balances = DB::table('loyalty_cards')
+                ->where('restaurant_id', $restaurant->id)
+                ->pluck('cashback_balance_fcfa')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+            $cashbackTotalFcfa = array_sum($balances);
+            $cashbackDistribution = $this->bucketByCashbackBrackets($balances);
         }
 
-        $startOfWeek = now()->startOfWeek();
-        $qrNewClientsWeek = LoyaltyCard::where('restaurant_id', $restaurant->id)
-            ->where('created_at', '>=', $startOfWeek)
-            ->count();
-        $qrNewClientsMonth = LoyaltyCard::where('restaurant_id', $restaurant->id)
-            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->count();
-        $qrValidationsWeek = (int) DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->whereIn('type', ['stamp', 'cashback_earn'])
-            ->where('status', 'valid')
-            ->where('created_at', '>=', $startOfWeek)
-            ->count();
-        $qrValidationsMonth = (int) DB::table('loyalty_transactions')
-            ->whereIn('loyalty_card_id', $cardIds)
-            ->whereIn('type', ['stamp', 'cashback_earn'])
-            ->where('status', 'valid')
-            ->whereBetween('created_at', [$startOfMonth, $endOfMonth])
-            ->count();
+        $qrNewClientsWeek = (int) ($cardsAgg->new_clients_week ?? 0);
+        $qrNewClientsMonth = (int) ($cardsAgg->new_clients_month ?? 0);
+        $qrValidationsWeek = (int) ($txAgg->qr_validations_week ?? 0);
+        $qrValidationsMonth = (int) ($txAgg->qr_validations_month ?? 0);
 
         return response()->json([
-            'total_clients' => $cardIds->count(),
+            'total_clients' => (int) ($cardsAgg->total_clients ?? 0),
             'stamps_today' => $stampsToday,
             'stamps_this_month' => $stampsThisMonth,
             'qr_week_count' => $qrValidationsWeek + $qrNewClientsWeek,
             'qr_month_count' => $qrValidationsMonth + $qrNewClientsMonth,
             'qr_new_clients_count' => $qrNewClientsWeek,
             'weekly_activity' => $weeklyActivity,
-            'active_rewards' => LoyaltyCard::whereIn('id', $cardIds)
-                ->where('status', 'reward_available')
-                ->count(),
+            'active_rewards' => (int) ($cardsAgg->active_rewards ?? 0),
             'program_type' => $programType,
             'cashback_total_fcfa' => $cashbackTotalFcfa,
             'points_distribution' => $pointsDistribution,
