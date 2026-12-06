@@ -8,6 +8,7 @@ use App\Services\Otp\OtpDeliveryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -292,5 +293,39 @@ class RestaurantForgotPasswordTest extends TestCase
             'password' => 'lowercaseonly',
             'password_confirmation' => 'lowercaseonly',
         ])->assertStatus(422);
+    }
+
+    public function test_otp_delivery_service_sends_via_https_webhook_and_handles_errors(): void
+    {
+        config([
+            'services.otp_mail_webhook.url' => 'https://script.google.com/macros/s/test-deploy/exec',
+            'services.otp_mail_webhook.secret' => 'test-secret',
+            'services.otp_mail_webhook.timeout' => 10,
+            'mail.from.name' => 'MivaFid',
+        ]);
+
+        Http::fake([
+            'https://script.google.com/*' => Http::sequence()
+                ->push(['ok' => true], 200)
+                ->push(['ok' => false, 'error' => 'quota exceeded'], 200),
+        ]);
+
+        $service = app(OtpDeliveryService::class);
+        $method = new \ReflectionMethod($service, 'sendEmail');
+        $method->setAccessible(true);
+
+        // 1. Succès
+        $method->invoke($service, 'commerce@example.com', '789012');
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://script.google.com/macros/s/test-deploy/exec'
+                && $request['secret'] === 'test-secret'
+                && $request['to'] === 'commerce@example.com'
+                && str_contains($request['html'], '789012');
+        });
+
+        // 2. Échec explicite retourné par le webhook
+        $this->expectException(\RuntimeException::class);
+        $method->invoke($service, 'commerce@example.com', '789012');
     }
 }

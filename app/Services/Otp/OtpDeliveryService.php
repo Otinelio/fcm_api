@@ -8,6 +8,7 @@ use App\Services\Otp\Channels\WhatsAppOtpChannel;
 use App\Services\Otp\Channels\ZavuEmailChannel;
 use App\Services\Otp\Channels\ZavuWhatsAppChannel;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -67,10 +68,56 @@ class OtpDeliveryService
 
     private function sendEmail(string $email, string $code): void
     {
+        $webhookUrl = trim((string) config('services.otp_mail_webhook.url', ''));
+        if ($webhookUrl !== '') {
+            $this->sendEmailViaWebhook($webhookUrl, $email, $code);
+
+            return;
+        }
+
         try {
             Mail::to($email)->send(new OtpCodeMail($code));
         } catch (Throwable $e) {
             Log::error("OtpDeliveryService: échec envoi email OTP SMTP à {$email}.", [
+                'exception' => $e->getMessage(),
+            ]);
+
+            throw new \RuntimeException("Échec de l'envoi de l'e-mail OTP.", 0, $e);
+        }
+    }
+
+    private function sendEmailViaWebhook(string $url, string $email, string $code): void
+    {
+        try {
+            $html = (new OtpCodeMail($code))->render();
+            $timeout = max(5, (int) config('services.otp_mail_webhook.timeout', 15));
+
+            $response = Http::timeout($timeout)
+                ->acceptJson()
+                ->post($url, [
+                    'secret' => (string) config('services.otp_mail_webhook.secret', ''),
+                    'to' => $email,
+                    'subject' => 'Votre code de vérification Miva Fid',
+                    'html' => $html,
+                    'from_name' => (string) config('mail.from.name', 'MivaFid'),
+                ]);
+
+            if (! $response->successful()) {
+                Log::error("OtpDeliveryService: webhook HTTP {$response->status()} pour {$email}.");
+                throw new \RuntimeException("Échec du relais e-mail OTP (HTTP {$response->status()}).");
+            }
+
+            $json = $response->json();
+            if (is_array($json) && array_key_exists('ok', $json) && $json['ok'] !== true) {
+                $err = (string) ($json['error'] ?? 'erreur inconnue');
+                Log::error("OtpDeliveryService: webhook a refusé l'envoi pour {$email} ({$err}).");
+                throw new \RuntimeException("Échec du relais e-mail OTP ({$err}).");
+            }
+        } catch (Throwable $e) {
+            if ($e instanceof \RuntimeException) {
+                throw $e;
+            }
+            Log::error("OtpDeliveryService: exception webhook OTP pour {$email}.", [
                 'exception' => $e->getMessage(),
             ]);
 

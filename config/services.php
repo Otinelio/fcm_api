@@ -22,6 +22,13 @@ return [
         'key' => env('RESEND_API_KEY'),
     ],
 
+    // Relais HTTPS (Google Apps Script) pour contourner le blocage SMTP sur Railway
+    'otp_mail_webhook' => [
+        'url' => env('OTP_MAIL_WEBHOOK_URL'),
+        'secret' => env('OTP_MAIL_WEBHOOK_SECRET'),
+        'timeout' => (int) env('OTP_MAIL_WEBHOOK_TIMEOUT', 15),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
