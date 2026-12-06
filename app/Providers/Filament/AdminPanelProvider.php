@@ -29,7 +29,7 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
-            ->path('admin')
+            ->path(config('services.filament.path', 'miva-hq-9x4k'))
             ->login()
             ->authGuard('super_admins')
             ->brandName('Miva Fid')

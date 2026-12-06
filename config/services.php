@@ -114,4 +114,9 @@ return [
         'max_purchase_amount' => (float) env('LOYALTY_MAX_PURCHASE_AMOUNT', 500000),
     ],
 
+    // Chemin URL sécurisé du panneau Filament (remplace /admin)
+    'filament' => [
+        'path' => env('FILAMENT_PATH', 'miva-hq-9x4k'),
+    ],
+
 ];
