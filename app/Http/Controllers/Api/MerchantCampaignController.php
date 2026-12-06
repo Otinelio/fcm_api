@@ -46,20 +46,29 @@ class MerchantCampaignController extends Controller
             $query->whereNull('archived_at');
         }
 
-        $limit = min(max((int) $request->query('limit', 50), 1), 100);
+        $limit = min(max((int) $request->query('limit', 20), 1), 100);
 
-        $campaigns = $query->withCount([
-            'logs as delivered_count' => fn ($q) => $q->where('status', 'sent'),
-            'logs as failed_count' => fn ($q) => $q->where('status', 'failed'),
-        ])
+        $paginator = $query
             ->orderByDesc('created_at')
-            ->limit($limit)
-            ->get()
-            ->map(fn (NotificationCampaign $campaign) => $this->campaignData($campaign, includeRecipientIds: false))
+            ->paginate($limit);
+
+        $campaigns = collect($paginator->items())
+            ->map(fn (NotificationCampaign $campaign) => $this->campaignData(
+                $campaign,
+                includeRecipientIds: false,
+                includeLogCounts: false,
+            ))
             ->all();
 
         return response()->json([
             'campaigns' => $campaigns,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'has_more' => $paginator->hasMorePages(),
+            ],
             'fcm_service' => [
                 'is_suspended' => $restaurant->isFcmSuspended(),
                 'suspended_at' => $restaurant->fcm_suspended_at?->toIso8601String(),
@@ -672,9 +681,15 @@ class MerchantCampaignController extends Controller
         ]);
     }
 
-    private function campaignData(NotificationCampaign $campaign, bool $includeRecipientIds = true): array
+    private function campaignData(
+        NotificationCampaign $campaign,
+        bool $includeRecipientIds = true,
+        bool $includeLogCounts = true,
+    ): array
     {
         $target = $campaign->target ?? [];
+
+        $attrs = $campaign->getAttributes();
 
         $payload = [
             'id' => (string) $campaign->id,
@@ -689,11 +704,15 @@ class MerchantCampaignController extends Controller
             'sent_at' => $campaign->sent_at,
             'created_at' => $campaign->created_at,
             'draft_step' => (int) ($target['draft_step'] ?? 1),
-            // Absents (pas de `withCount`) juste après `store()` : les jobs
-            // d'envoi n'ont pas encore tourné, 0/0 est donc exact à cet
-            // instant — seul `index()` les charge réellement via `logs()`.
-            'delivered_count' => $campaign->delivered_count ?? 0,
-            'failed_count' => $campaign->failed_count ?? 0,
+            // Calculés uniquement dans `show()` (via `withCount`) : `index()`
+            // et les réponses d'écriture évitent ainsi les sous-requêtes/N+1
+            // sur `notification_logs`.
+            'delivered_count' => $includeLogCounts && array_key_exists('delivered_count', $attrs)
+                ? (int) $attrs['delivered_count']
+                : 0,
+            'failed_count' => $includeLogCounts && array_key_exists('failed_count', $attrs)
+                ? (int) $attrs['failed_count']
+                : 0,
         ];
 
         if ($includeRecipientIds) {
