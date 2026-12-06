@@ -70,7 +70,7 @@ class OtpDeliveryService
         try {
             Mail::to($email)->send(new OtpCodeMail($code));
         } catch (Throwable $e) {
-            Log::error("OtpDeliveryService: échec envoi email OTP à {$email}.", [
+            Log::error("OtpDeliveryService: échec envoi email OTP SMTP à {$email}.", [
                 'exception' => $e->getMessage(),
             ]);
 

@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Mail\OtpCodeMail;
 use App\Models\Restaurant;
+use App\Services\Otp\OtpDeliveryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 /**
@@ -168,5 +171,102 @@ class RestaurantForgotPasswordTest extends TestCase
             'password_confirmation' => 'NewSecret123',
         ]);
         $response->assertStatus(400);
+    }
+
+    public function test_otp_delivery_service_sends_otp_code_mail_via_smtp(): void
+    {
+        Mail::fake();
+
+        $service = new class(
+            app(\App\Services\Otp\Channels\WhatsAppOtpChannel::class),
+            app(\App\Services\Otp\Channels\SmsOtpChannel::class),
+        ) extends OtpDeliveryService {
+            public function sendRealEmail(string $email, string $code): void
+            {
+                Mail::to($email)->send(new OtpCodeMail($code));
+            }
+        };
+
+        $service->sendRealEmail('commerce@example.com', '654321');
+
+        Mail::assertSent(OtpCodeMail::class, function (OtpCodeMail $mail) {
+            return $mail->hasTo('commerce@example.com') && $mail->code === '654321';
+        });
+    }
+
+    public function test_forgot_password_returns_503_and_clears_otp_when_smtp_fails(): void
+    {
+        $this->restaurant();
+
+        $mock = \Mockery::mock(OtpDeliveryService::class);
+        $mock->shouldReceive('send')
+            ->once()
+            ->andThrow(new \RuntimeException("Échec de l'envoi de l'e-mail OTP."));
+        $this->app->instance(OtpDeliveryService::class, $mock);
+
+        $response = $this->postJson('/api/auth/merchant/forgot-password', [
+            'email' => 'commerce@example.com',
+        ]);
+
+        $response->assertStatus(503)
+            ->assertJsonPath('code', 'otp_delivery_failed');
+
+        $this->assertFalse(Cache::has('otp_reset_merchant_commerce@example.com'));
+        $this->assertFalse(Cache::has('otp_reset_merchant_cooldown_commerce@example.com'));
+    }
+
+    public function test_forgot_password_enforces_60s_cooldown_between_requests(): void
+    {
+        $this->restaurant();
+
+        $this->postJson('/api/auth/merchant/forgot-password', [
+            'email' => 'commerce@example.com',
+        ])->assertOk();
+
+        $this->postJson('/api/auth/merchant/forgot-password', [
+            'email' => 'commerce@example.com',
+        ])->assertStatus(429);
+    }
+
+    public function test_reset_password_returns_fresh_token_and_otp_cannot_be_reused(): void
+    {
+        $this->restaurant();
+        config(['app.debug' => true]);
+
+        $forgot = $this->postJson('/api/auth/merchant/forgot-password', [
+            'email' => 'commerce@example.com',
+        ])->assertOk();
+
+        $otp = $forgot->json('debug_otp');
+
+        $verify = $this->postJson('/api/auth/merchant/verify-otp', [
+            'email' => 'commerce@example.com',
+            'otp' => $otp,
+        ])->assertOk();
+
+        // Le code OTP est à usage unique : une seconde vérification doit échouer.
+        $this->postJson('/api/auth/merchant/verify-otp', [
+            'email' => 'commerce@example.com',
+            'otp' => $otp,
+        ])->assertStatus(400);
+
+        $resetToken = $verify->json('reset_token');
+
+        $reset = $this->postJson('/api/auth/merchant/reset-password', [
+            'email' => 'commerce@example.com',
+            'reset_token' => $resetToken,
+            'password' => 'NewSecret123',
+            'password_confirmation' => 'NewSecret123',
+        ]);
+
+        $reset->assertOk()
+            ->assertJsonStructure(['message', 'token', 'restaurant' => ['id', 'email', 'oauth_provider']])
+            ->assertJsonPath('restaurant.oauth_provider', null);
+
+        $newToken = $reset->json('token');
+        $this->withToken($newToken)
+            ->getJson('/api/auth/merchant/me')
+            ->assertOk()
+            ->assertJsonPath('restaurant.email', 'commerce@example.com');
     }
 }

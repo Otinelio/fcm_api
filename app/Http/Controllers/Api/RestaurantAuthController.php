@@ -644,8 +644,12 @@ class RestaurantAuthController extends Controller
         Cache::forget('reset_token_merchant_'.$identifier);
         $restaurant->tokens()->delete();
 
+        $token = $restaurant->createToken('merchant-app')->plainTextToken;
+
         return response()->json([
             'message' => 'Votre mot de passe a été réinitialisé avec succès.',
+            'token' => $token,
+            'restaurant' => $this->restaurantData($restaurant->fresh(), $request),
         ]);
     }
 

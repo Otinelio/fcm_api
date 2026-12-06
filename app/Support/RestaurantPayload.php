@@ -23,6 +23,7 @@ final class RestaurantPayload
             'category' => $restaurant->category,
             'email' => $restaurant->email,
             'phone' => $restaurant->phone,
+            'oauth_provider' => $restaurant->oauth_provider,
             'address' => $restaurant->address,
             'city' => $restaurant->city,
             'country' => $restaurant->country,
