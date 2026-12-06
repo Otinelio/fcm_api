@@ -6,7 +6,10 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Route::redirect('/login', '/admin/login')->name('login');
+Route::redirect(
+    '/login',
+    '/'.ltrim((string) config('services.filament.path', 'miva-hq-9x4k'), '/').'/login'
+)->name('login');
 
 
 
