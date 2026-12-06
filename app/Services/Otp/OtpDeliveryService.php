@@ -73,6 +73,8 @@ class OtpDeliveryService
             Log::error("OtpDeliveryService: échec envoi email OTP à {$email}.", [
                 'exception' => $e->getMessage(),
             ]);
+
+            throw new \RuntimeException("Échec de l'envoi de l'e-mail OTP.", 0, $e);
         }
     }
 }

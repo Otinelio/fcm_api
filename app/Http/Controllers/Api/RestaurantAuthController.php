@@ -529,12 +529,33 @@ class RestaurantAuthController extends Controller
             ], 403);
         }
 
+        $cooldownKey = 'otp_reset_merchant_cooldown_'.$identifier;
+        if (Cache::has($cooldownKey)) {
+            return response()->json([
+                'message' => 'Un code vient déjà d\'être envoyé. Veuillez patienter quelques secondes avant de réessayer.',
+            ], 429);
+        }
+
         $otp = (string) random_int(100000, 999999);
+        $otpKey = 'otp_reset_merchant_'.$identifier;
+        $attemptsKey = 'otp_reset_merchant_attempts_'.$identifier;
 
-        Cache::put('otp_reset_merchant_'.$identifier, hash('sha256', $otp), now()->addMinutes(10));
-        Cache::put('otp_reset_merchant_attempts_'.$identifier, 0, now()->addMinutes(10));
+        Cache::put($otpKey, hash('sha256', $otp), now()->addMinutes(10));
+        Cache::put($attemptsKey, 0, now()->addMinutes(10));
 
-        app(OtpDeliveryService::class)->send($identifier, $otp);
+        try {
+            app(OtpDeliveryService::class)->send($identifier, $otp);
+        } catch (\Throwable $e) {
+            Cache::forget($otpKey);
+            Cache::forget($attemptsKey);
+
+            return response()->json([
+                'message' => "L'envoi du code de vérification par e-mail a échoué. Veuillez réessayer dans quelques instants.",
+                'code' => 'otp_delivery_failed',
+            ], 503);
+        }
+
+        Cache::put($cooldownKey, 1, now()->addSeconds(60));
 
         $response = ['message' => 'Si un compte existe avec cet identifiant, un code de réinitialisation a été envoyé.'];
 
