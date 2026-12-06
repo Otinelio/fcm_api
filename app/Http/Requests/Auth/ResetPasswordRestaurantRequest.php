@@ -4,6 +4,7 @@ namespace App\Http\Requests\Auth;
 
 use App\Services\Phone\PhoneParser;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Password;
 
 class ResetPasswordRestaurantRequest extends FormRequest
 {
@@ -33,7 +34,7 @@ class ResetPasswordRestaurantRequest extends FormRequest
             'phone' => ['required_without:email', 'string'],
             'email' => ['required_without:phone', 'email'],
             'reset_token' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', Password::min(8)->mixedCase()->numbers(), 'confirmed'],
         ];
     }
 

@@ -268,5 +268,29 @@ class RestaurantForgotPasswordTest extends TestCase
             ->getJson('/api/auth/merchant/me')
             ->assertOk()
             ->assertJsonPath('restaurant.email', 'commerce@example.com');
+
+        // L'ancien mot de passe ne fonctionne plus, le nouveau fonctionne.
+        $this->postJson('/api/auth/merchant/login', [
+            'email' => 'commerce@example.com',
+            'password' => 'secret123',
+        ])->assertStatus(401);
+
+        $this->postJson('/api/auth/merchant/login', [
+            'email' => 'commerce@example.com',
+            'password' => 'NewSecret123',
+        ])->assertOk();
+    }
+
+    public function test_reset_password_enforces_password_complexity(): void
+    {
+        $this->restaurant();
+        Cache::put('reset_token_merchant_commerce@example.com', 'valid-token', now()->addMinutes(15));
+
+        $this->postJson('/api/auth/merchant/reset-password', [
+            'email' => 'commerce@example.com',
+            'reset_token' => 'valid-token',
+            'password' => 'lowercaseonly',
+            'password_confirmation' => 'lowercaseonly',
+        ])->assertStatus(422);
     }
 }

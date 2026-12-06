@@ -529,6 +529,9 @@ class RestaurantAuthController extends Controller
             ], 403);
         }
 
+        $otpTtlMinutes = max(1, (int) config('auth.otp_ttl_minutes', 10));
+        $cooldownSeconds = max(10, (int) config('auth.otp_cooldown_seconds', 60));
+
         $cooldownKey = 'otp_reset_merchant_cooldown_'.$identifier;
         if (Cache::has($cooldownKey)) {
             return response()->json([
@@ -540,8 +543,8 @@ class RestaurantAuthController extends Controller
         $otpKey = 'otp_reset_merchant_'.$identifier;
         $attemptsKey = 'otp_reset_merchant_attempts_'.$identifier;
 
-        Cache::put($otpKey, hash('sha256', $otp), now()->addMinutes(10));
-        Cache::put($attemptsKey, 0, now()->addMinutes(10));
+        Cache::put($otpKey, hash('sha256', $otp), now()->addMinutes($otpTtlMinutes));
+        Cache::put($attemptsKey, 0, now()->addMinutes($otpTtlMinutes));
 
         try {
             app(OtpDeliveryService::class)->send($identifier, $otp);
@@ -555,7 +558,7 @@ class RestaurantAuthController extends Controller
             ], 503);
         }
 
-        Cache::put($cooldownKey, 1, now()->addSeconds(60));
+        Cache::put($cooldownKey, 1, now()->addSeconds($cooldownSeconds));
 
         $response = ['message' => 'Si un compte existe avec cet identifiant, un code de réinitialisation a été envoyé.'];
 
@@ -637,14 +640,16 @@ class RestaurantAuthController extends Controller
             ], 403);
         }
 
-        $restaurant->update([
-            'password' => Hash::make($request->password),
-        ]);
+        $token = DB::transaction(function () use ($restaurant, $request, $identifier) {
+            $restaurant->update([
+                'password' => Hash::make($request->password),
+            ]);
 
-        Cache::forget('reset_token_merchant_'.$identifier);
-        $restaurant->tokens()->delete();
+            Cache::forget('reset_token_merchant_'.$identifier);
+            $restaurant->tokens()->delete();
 
-        $token = $restaurant->createToken('merchant-app')->plainTextToken;
+            return $restaurant->createToken('merchant-app')->plainTextToken;
+        });
 
         return response()->json([
             'message' => 'Votre mot de passe a été réinitialisé avec succès.',
