@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\DispatchCampaignNotifications;
 use App\Jobs\SendCampaignNotification;
 use App\Models\Client;
 use App\Models\LoyaltyCard;
@@ -45,13 +46,16 @@ class MerchantCampaignController extends Controller
             $query->whereNull('archived_at');
         }
 
+        $limit = min(max((int) $request->query('limit', 50), 1), 100);
+
         $campaigns = $query->withCount([
             'logs as delivered_count' => fn ($q) => $q->where('status', 'sent'),
             'logs as failed_count' => fn ($q) => $q->where('status', 'failed'),
         ])
             ->orderByDesc('created_at')
+            ->limit($limit)
             ->get()
-            ->map(fn (NotificationCampaign $campaign) => $this->campaignData($campaign))
+            ->map(fn (NotificationCampaign $campaign) => $this->campaignData($campaign, includeRecipientIds: false))
             ->all();
 
         return response()->json([
@@ -155,7 +159,7 @@ class MerchantCampaignController extends Controller
             'image_url' => ['nullable', 'string', 'max:500'],
             'image' => ['nullable', 'image', 'max:5120'],
             'recipient_type' => ['required', 'string', 'max:50'],
-            'client_ids' => ['required', 'array', 'min:1'],
+            'client_ids' => ['nullable', 'array'],
             'client_ids.*' => ['integer'],
             'scheduled_at' => ['nullable', 'date', 'after:now'],
         ]);
@@ -166,33 +170,42 @@ class MerchantCampaignController extends Controller
             $imageUrl = config('app.url').'/storage/'.$path;
         }
 
-        // Les destinataires viennent de l'écran "Destinataires" (segment +
-        // cases à cocher affinées à la main) : jamais dérivés du resolver
-        // côté serveur seul. On les rescope quand même au commerce
-        // authentifié — un id hors périmètre ne doit ni compter dans le
-        // crédit débité, ni recevoir de SMS.
-        $clientIds = LoyaltyCard::where('restaurant_id', $restaurant->id)
-            ->whereIn('client_id', $data['client_ids'])
-            ->pluck('client_id')
-            ->unique()
-            ->values();
-
-        if ($data['type'] === 'reward') {
+        $providedIds = $data['client_ids'] ?? [];
+        if (! empty($providedIds)) {
             $clientIds = LoyaltyCard::where('restaurant_id', $restaurant->id)
-                ->whereIn('client_id', $clientIds)
-                ->where('status', 'reward_available')
+                ->whereIn('client_id', $providedIds)
                 ->pluck('client_id')
                 ->unique()
                 ->values();
+
+            if ($data['type'] === 'reward') {
+                $clientIds = LoyaltyCard::where('restaurant_id', $restaurant->id)
+                    ->whereIn('client_id', $clientIds)
+                    ->where('status', 'reward_available')
+                    ->pluck('client_id')
+                    ->unique()
+                    ->values();
+            }
+            $recipients = $clientIds->count();
+        } elseif ($data['recipient_type'] === 'manual') {
+            return response()->json([
+                'message' => 'Veuillez sélectionner au moins un destinataire.',
+            ], 422);
+        } else {
+            // Mode segment : résolution légère sans obliger le client à envoyer
+            // un tableau client_ids[] potentiellement volumineux.
+            $clientIds = collect();
+            $recipients = $data['recipient_type'] === 'all' && $data['type'] !== 'reward'
+                ? LoyaltyCard::where('restaurant_id', $restaurant->id)->distinct('client_id')->count('client_id')
+                : app(CampaignRecipientResolver::class)->resolve($restaurant, $data['recipient_type'])->count();
         }
 
-        if ($clientIds->isEmpty()) {
+        if ($recipients === 0) {
             return response()->json([
                 'message' => 'Aucun destinataire valide pour ce commerce.',
             ], 422);
         }
 
-        $recipients = $clientIds->count();
         $explicitSchedule = $data['scheduled_at'] ?? null;
 
         // Un envoi immédiat demandé hors plage (8h-20h) n'est jamais
@@ -211,6 +224,14 @@ class MerchantCampaignController extends Controller
             ], 422);
         }
 
+        $targetPayload = [
+            'recipient_type' => $data['recipient_type'],
+            'recipients_count' => $recipients,
+        ];
+        if (! $clientIds->isEmpty()) {
+            $targetPayload['recipient_client_ids'] = $clientIds->all();
+        }
+
         $campaign = NotificationCampaign::create([
             'restaurant_id' => $restaurant->id,
             'type' => $data['type'],
@@ -218,24 +239,18 @@ class MerchantCampaignController extends Controller
             'message' => $data['message'] ?? null,
             'image_url' => $imageUrl,
             'kind' => 'manual',
-            'target' => [
-                'recipient_type' => $data['recipient_type'],
-                'recipients_count' => $recipients,
-                'recipient_client_ids' => $clientIds->all(),
-            ],
+            'target' => $targetPayload,
             'scheduled_at' => $scheduledAt,
             'sent_at' => $sendNow ? now() : null,
-            'status' => $sendNow ? 'sent' : 'scheduled',
+            'status' => $sendNow ? 'queued' : 'scheduled',
         ]);
 
         if ($sendNow) {
-            foreach ($clientIds as $clientId) {
-                SendCampaignNotification::dispatch($campaign->id, $clientId);
-            }
+            DispatchCampaignNotifications::dispatch($campaign->id);
         }
 
         return response()->json([
-            'message' => $sendNow ? 'Campagne envoyée.' : 'Campagne programmée.',
+            'message' => $sendNow ? 'Campagne mise en file d\'envoi.' : 'Campagne programmée.',
             'campaign' => $this->campaignData($campaign),
         ], 201);
     }
@@ -657,18 +672,17 @@ class MerchantCampaignController extends Controller
         ]);
     }
 
-    private function campaignData(NotificationCampaign $campaign): array
+    private function campaignData(NotificationCampaign $campaign, bool $includeRecipientIds = true): array
     {
         $target = $campaign->target ?? [];
 
-        return [
+        $payload = [
             'id' => (string) $campaign->id,
             'type' => $campaign->type,
             'title' => $campaign->title,
             'message' => $campaign->message,
             'image_url' => $campaign->image_url,
             'recipient_type' => $target['recipient_type'] ?? 'all',
-            'recipient_ids' => $target['recipient_client_ids'] ?? [],
             'recipients_count' => (int) ($target['recipients_count'] ?? 0),
             'status' => $campaign->status,
             'scheduled_at' => $campaign->scheduled_at,
@@ -681,6 +695,12 @@ class MerchantCampaignController extends Controller
             'delivered_count' => $campaign->delivered_count ?? 0,
             'failed_count' => $campaign->failed_count ?? 0,
         ];
+
+        if ($includeRecipientIds) {
+            $payload['recipient_ids'] = $target['recipient_client_ids'] ?? [];
+        }
+
+        return $payload;
     }
 
     private function checkCreditAlerts(Restaurant $restaurant): void

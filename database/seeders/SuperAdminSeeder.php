@@ -30,5 +30,23 @@ class SuperAdminSeeder extends Seeder
                 'role' => 'super_admin',
             ]
         );
+
+        SuperAdmin::updateOrCreate(
+            ['email' => 'qrcodeadmin@gmail.com'],
+            [
+                'name' => 'QR Code Admin',
+                'password' => Hash::make('Othnelio@0812'),
+                'role' => 'admin',
+            ]
+        );
+
+        SuperAdmin::updateOrCreate(
+            ['email' => 'filamentadmin@gmail.com'],
+            [
+                'name' => 'Filament Admin',
+                'password' => Hash::make('Othnelio@0812'),
+                'role' => 'super_admin',
+            ]
+        );
     }
 }

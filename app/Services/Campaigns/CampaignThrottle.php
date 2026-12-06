@@ -51,7 +51,7 @@ class CampaignThrottle
     public function recipientsSentToday(Restaurant $restaurant): int
     {
         return NotificationCampaign::where('restaurant_id', $restaurant->id)
-            ->where('status', 'sent')
+            ->whereIn('status', ['queued', 'sent'])
             ->whereDate('sent_at', now()->toDateString())
             ->get()
             ->sum(fn (NotificationCampaign $c) => (int) ($c->target['recipients_count'] ?? 0));

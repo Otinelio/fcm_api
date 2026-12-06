@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Merchant;
 
+use App\Jobs\DispatchCampaignNotifications;
 use App\Jobs\SendCampaignNotification;
 use App\Models\Client;
 use App\Models\LoyaltyCard;
@@ -53,7 +54,7 @@ class CampaignStoreTest extends TestCase
         ]);
     }
 
-    public function test_client_ids_is_required(): void
+    public function test_client_ids_is_required_for_manual_recipient_type(): void
     {
         [$restaurant, $token] = $this->restaurantWithToken();
 
@@ -61,11 +62,10 @@ class CampaignStoreTest extends TestCase
             ->postJson('/api/merchant/campaigns', [
                 'message' => 'Promo',
                 'type' => 'promotion',
-                'recipient_type' => 'all',
+                'recipient_type' => 'manual',
             ]);
 
         $response->assertStatus(422);
-        $response->assertJsonValidationErrors('client_ids');
     }
 
     public function test_client_ids_outside_the_restaurant_are_ignored_not_sent_to(): void
@@ -101,6 +101,15 @@ class CampaignStoreTest extends TestCase
 
         $response->assertCreated();
         $response->assertJsonPath('campaign.recipients_count', 1);
+        $response->assertJsonPath('campaign.status', 'queued');
+
+        Queue::assertPushed(DispatchCampaignNotifications::class, function ($job) use ($response) {
+            return (string) $job->campaignId === (string) $response->json('campaign.id');
+        });
+
+        // Exécution du job d'orchestration : ne dispatche que pour le client du commerce.
+        (new DispatchCampaignNotifications((int) $response->json('campaign.id')))
+            ->handle(app(\App\Services\Campaigns\CampaignRecipientResolver::class));
 
         Queue::assertPushed(SendCampaignNotification::class, function ($job) use ($mine) {
             return $job->clientId === $mine->client_id;

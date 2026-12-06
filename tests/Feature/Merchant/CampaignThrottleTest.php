@@ -3,6 +3,7 @@
 namespace Tests\Feature\Merchant;
 
 use App\Console\Commands\DispatchScheduledCampaigns;
+use App\Jobs\DispatchCampaignNotifications;
 use App\Jobs\SendCampaignNotification;
 use App\Models\Client;
 use App\Models\LoyaltyCard;
@@ -80,7 +81,11 @@ class CampaignThrottleTest extends TestCase
             ]);
 
         $response->assertCreated();
-        $response->assertJsonPath('campaign.status', 'sent');
+        $response->assertJsonPath('campaign.status', 'queued');
+        Bus::assertDispatchedTimes(DispatchCampaignNotifications::class, 1);
+
+        (new DispatchCampaignNotifications((int) $response->json('campaign.id')))
+            ->handle(app(\App\Services\Campaigns\CampaignRecipientResolver::class));
         Bus::assertDispatchedTimes(SendCampaignNotification::class, 2);
     }
 
