@@ -53,6 +53,7 @@ return [
     */
 
     'url' => env('APP_URL', 'http://localhost'),
+    'client_url' => env('CLIENT_APP_URL', 'https://miva-fid-client.vercel.app'),
 
     /*
     |--------------------------------------------------------------------------

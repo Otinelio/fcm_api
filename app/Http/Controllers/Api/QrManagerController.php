@@ -240,9 +240,11 @@ class QrManagerController extends Controller
         $clean = $this->normalizeCode($code);
         $qr = ManagedQrCode::whereRaw('UPPER(code) = ?', [$clean])->first();
 
-        // Si le code n'est pas encore configuré ou non trouvé, on renvoie vers l'application
-        if (!$qr || !$qr->isConfigured()) {
-            return redirect()->away(config('app.url') . "/#/q/{$clean}");
+        // Si le code n'est pas encore configuré ou non trouvé, on redirige directement vers l'app client
+        if (! $qr || ! $qr->isConfigured()) {
+            $clientUrl = rtrim((string) config('app.client_url', 'https://miva-fid-client.vercel.app'), '/');
+
+            return redirect()->away($clientUrl);
         }
 
         // Incrémentation du scan
