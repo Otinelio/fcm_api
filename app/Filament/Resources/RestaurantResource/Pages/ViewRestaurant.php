@@ -183,7 +183,7 @@ class ViewRestaurant extends ViewRecord
                             ->weight('bold'),
 
                         Components\TextEntry::make('category')
-                            ->label('Catégorie')
+                            ->label('Secteur d\'activité')
                             ->default('—'),
 
                         Components\TextEntry::make('email')

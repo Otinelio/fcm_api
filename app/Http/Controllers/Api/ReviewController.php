@@ -40,7 +40,31 @@ class ReviewController extends Controller
     }
 
     /**
-     * Client: Submit a review for a restaurant
+     * Client: Fetch their existing review for a restaurant (via card_id)
+     */
+    public function mine(Request $request)
+    {
+        $validated = $request->validate([
+            'card_id' => 'required|exists:loyalty_cards,id',
+        ]);
+
+        $client = $request->user();
+        $card = LoyaltyCard::where('id', $validated['card_id'])
+            ->where('client_id', $client->id)
+            ->firstOrFail();
+
+        $review = Review::where('client_id', $client->id)
+            ->where('restaurant_id', $card->restaurant_id)
+            ->latest('id')
+            ->first();
+
+        return response()->json([
+            'review' => $review,
+        ]);
+    }
+
+    /**
+     * Client: Submit or update a review for a restaurant
      */
     public function store(Request $request)
     {
@@ -55,29 +79,42 @@ class ReviewController extends Controller
             ->where('client_id', $client->id)
             ->firstOrFail();
 
-        // Check if the client already reviewed recently (optional, skipping for now)
-        // or just allow multiple reviews
+        $review = Review::where('client_id', $client->id)
+            ->where('restaurant_id', $card->restaurant_id)
+            ->latest('id')
+            ->first();
 
-        $review = Review::create([
-            'client_id' => $client->id,
-            'restaurant_id' => $card->restaurant_id,
-            'rating' => $validated['rating'],
-            'comment' => $validated['comment'],
-        ]);
+        $isNew = $review === null;
+        if ($isNew) {
+            $review = Review::create([
+                'client_id' => $client->id,
+                'restaurant_id' => $card->restaurant_id,
+                'rating' => $validated['rating'],
+                'comment' => $validated['comment'] ?? null,
+            ]);
+        } else {
+            $review->update([
+                'rating' => $validated['rating'],
+                'comment' => $validated['comment'] ?? null,
+            ]);
+        }
 
-        $restaurant = Restaurant::find($card->restaurant_id);
-        if ($restaurant) {
-            $this->notifications->send(
-                $restaurant,
-                'merchant_new_review',
-                'Nouvel avis ⭐',
-                "{$client->first_name} vous a laissé un avis ({$validated['rating']}/5).",
-                ['review_id' => $review->id, 'rating' => $validated['rating']],
-            );
+        if ($isNew) {
+            $restaurant = Restaurant::find($card->restaurant_id);
+            if ($restaurant) {
+                $this->notifications->send(
+                    $restaurant,
+                    'merchant_new_review',
+                    'Nouvel avis ⭐',
+                    "{$client->first_name} vous a laissé un avis ({$validated['rating']}/5).",
+                    ['review_id' => $review->id, 'rating' => $validated['rating']],
+                );
+            }
         }
 
         return response()->json([
-            'message' => 'Review submitted successfully',
+            'message' => $isNew ? 'Review submitted successfully' : 'Review updated successfully',
+            'updated' => ! $isNew,
             'review' => $review,
         ]);
     }

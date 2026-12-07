@@ -100,7 +100,7 @@ class NotificationDispatcher
 
         $enrichedData = $this->enrichRestaurantContext($data, $recipient);
 
-        $notification = $this->recordOnly($recipient, $type, $title, $body, $enrichedData);
+        $notification = $this->createNotificationRecord($recipient, $type, $title, $body, $enrichedData);
 
         if (self::PUSH_ENABLED_TYPES[$type] ?? true) {
             $this->pushToRecipient($recipient, $type, $title, $body, array_merge($enrichedData, ['notification_id' => (string) $notification->id]));
@@ -118,6 +118,11 @@ class NotificationDispatcher
     {
         $enrichedData = $this->enrichRestaurantContext($data, $recipient);
 
+        return $this->createNotificationRecord($recipient, $type, $title, $body, $enrichedData);
+    }
+
+    private function createNotificationRecord(Model $recipient, string $type, string $title, string $body, array $enrichedData): Notification
+    {
         $notification = Notification::create([
             'notifiable_type' => $recipient->getMorphClass(),
             'notifiable_id' => $recipient->getKey(),
@@ -126,6 +131,7 @@ class NotificationDispatcher
             'body' => $body,
             'data' => $enrichedData,
         ]);
+        $notification->setRelation('notifiable', $recipient);
 
         event(new NotificationCreated($notification));
 
@@ -167,8 +173,11 @@ class NotificationDispatcher
         $clientId = $recipient instanceof Client ? $recipient->id : null;
         $notificationPayload = ['title' => $title, 'body' => $body];
         $dataPayload = array_merge(['type' => $type], $data);
+        $tokens = $recipient->relationLoaded('deviceTokens')
+            ? $recipient->getRelation('deviceTokens')
+            : $recipient->deviceTokens()->get();
 
-        foreach ($recipient->deviceTokens as $deviceToken) {
+        foreach ($tokens as $deviceToken) {
             \App\Jobs\SendPushNotification::dispatch(
                 $deviceToken->token,
                 $notificationPayload,

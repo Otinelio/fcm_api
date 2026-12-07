@@ -5,7 +5,7 @@ namespace App\Events;
 use App\Models\LoyaltyCard;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -20,7 +20,7 @@ use Illuminate\Queue\SerializesModels;
  * avec `App\Events\StampAdded`/`LoyaltyPointAdded`, squelettes de prototype
  * jamais branchés, laissés tels quels).
  */
-class LoyaltyCardUpdated implements ShouldBroadcast
+class LoyaltyCardUpdated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 

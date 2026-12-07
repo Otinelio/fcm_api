@@ -149,6 +149,7 @@ Route::middleware(['auth:sanctum', 'client.only'])->get('/rewards', [LoyaltyRewa
 
 Route::middleware(['auth:sanctum', 'client.only'])->get('/referrals', [ReferralController::class, 'mine']);
 
+Route::middleware(['auth:sanctum', 'client.only'])->get('/reviews/mine', [ReviewController::class, 'mine']);
 Route::middleware(['auth:sanctum', 'client.only'])->post('/reviews', [ReviewController::class, 'store'])->middleware('throttle:10,1');
 
 Route::middleware(['auth:sanctum', 'client.only'])->post('/client/location/proximity-check', [ClientProximityController::class, 'check'])->middleware('throttle:60,1');

@@ -608,15 +608,18 @@ class MerchantDashboardController extends Controller
             }
         });
 
-        $freshCard = $loyaltyCard->fresh()->load(['client', 'loyaltyProgram']);
+        $freshCard = $loyaltyCard->fresh()->load(['client.deviceTokens']);
+        $freshCard->setRelation('loyaltyProgram', $program);
         LoyaltyCardUpdated::dispatch($freshCard);
+
+        $restaurantCtx = $this->notificationRestaurantContext($restaurant, $program);
 
         $this->notifications->send(
             $freshCard->client,
             'cashback_received',
             "{$restaurant->name} • Cashback reçu",
             number_format($earnedFcfa, 0, ',', ' ')." FCFA de cashback crédités.",
-            ['card_id' => $freshCard->id],
+            array_merge($restaurantCtx, ['card_id' => $freshCard->id]),
         );
 
         $levelAfter = $freshCard->level;
@@ -627,20 +630,25 @@ class MerchantDashboardController extends Controller
                 'level_up',
                 "{$restaurant->name} • Nouveau niveau 🏆",
                 "Vous êtes maintenant niveau {$levelAfter['name']} !",
-                ['card_id' => $freshCard->id, 'level_name' => $levelAfter['name']],
+                array_merge($restaurantCtx, ['card_id' => $freshCard->id, 'level_name' => $levelAfter['name']]),
             );
         }
 
-        foreach (LoyaltyReward::whereIn('id', $createdRewardIds)->get() as $reward) {
-            $reward->setRelation('loyaltyCard', $freshCard);
-            LoyaltyRewardUpdated::dispatch($reward);
-            $this->notifications->send(
-                $freshCard->client,
-                'reward_unlocked',
-                "{$restaurant->name} • Récompense débloquée 🎁",
-                "Récompense débloquée : {$reward->title}",
-                ['reward_id' => $reward->id],
-            );
+        if ($createdRewardIds !== []) {
+            $rewards = LoyaltyReward::with('programTier.loyaltyProgram')
+                ->whereIn('id', $createdRewardIds)
+                ->get();
+            foreach ($rewards as $reward) {
+                $reward->setRelation('loyaltyCard', $freshCard);
+                LoyaltyRewardUpdated::dispatch($reward);
+                $this->notifications->send(
+                    $freshCard->client,
+                    'reward_unlocked',
+                    "{$restaurant->name} • Récompense débloquée 🎁",
+                    "Récompense débloquée : {$reward->title}",
+                    array_merge($restaurantCtx, ['reward_id' => $reward->id]),
+                );
+            }
         }
 
         return response()->json([
@@ -818,15 +826,18 @@ class MerchantDashboardController extends Controller
             $lock->release();
         }
 
-        $freshCard = $loyaltyCard->fresh()->load(['client', 'loyaltyProgram']);
+        $freshCard = $loyaltyCard->fresh()->load(['client.deviceTokens']);
+        $freshCard->setRelation('loyaltyProgram', $program);
         LoyaltyCardUpdated::dispatch($freshCard);
+
+        $restaurantCtx = $this->notificationRestaurantContext($restaurant, $program);
 
         $this->notifications->send(
             $freshCard->client,
             'cashback_redeemed',
             "{$restaurant->name} • Cashback utilisé",
             number_format($redeemAmount, 0, ',', ' ')." FCFA utilisés.",
-            ['card_id' => $freshCard->id, 'value' => $redeemAmount],
+            array_merge($restaurantCtx, ['card_id' => $freshCard->id, 'value' => $redeemAmount]),
         );
 
         return response()->json([
@@ -1237,13 +1248,15 @@ class MerchantDashboardController extends Controller
             }
         });
 
-        $freshCard = $loyaltyCard->fresh()->load(['client', 'loyaltyProgram']);
+        $freshCard = $loyaltyCard->fresh()->load(['client.deviceTokens']);
+        $freshCard->setRelation('loyaltyProgram', $program);
 
         // Diffusion Reverb : le wallet client se met à jour en direct, sans
         // pull-to-refresh (voir routes/channels.php, canal `loyalty.{clientId}`
         // déjà autorisé).
         LoyaltyCardUpdated::dispatch($freshCard);
 
+        $restaurantCtx = $this->notificationRestaurantContext($restaurant, $program);
         $isSpendMode = $program->type === 'spend';
         if ($isSpendMode) {
             $this->notifications->send(
@@ -1251,7 +1264,7 @@ class MerchantDashboardController extends Controller
                 'points_added',
                 "{$restaurant->name} • Points ajoutés",
                 "+{$earned} point(s) ajoutés sur votre carte.",
-                ['card_id' => $freshCard->id, 'value' => $earned],
+                array_merge($restaurantCtx, ['card_id' => $freshCard->id, 'value' => $earned]),
             );
         } else {
             $this->notifications->send(
@@ -1259,22 +1272,27 @@ class MerchantDashboardController extends Controller
                 'stamp_added',
                 "{$restaurant->name} • Tampon ajouté",
                 "+1 tampon ajouté sur votre carte.",
-                ['card_id' => $freshCard->id, 'value' => 1],
+                array_merge($restaurantCtx, ['card_id' => $freshCard->id, 'value' => 1]),
             );
         }
 
         // Une récompense fraîchement débloquée doit apparaître dans l'écran
         // "Mes récompenses" du client sans qu'il n'ait à tirer pour rafraîchir.
-        foreach (LoyaltyReward::whereIn('id', $createdRewardIds)->get() as $reward) {
-            $reward->setRelation('loyaltyCard', $freshCard);
-            LoyaltyRewardUpdated::dispatch($reward);
-            $this->notifications->send(
-                $freshCard->client,
-                'reward_unlocked',
-                "{$restaurant->name} • Récompense débloquée 🎁",
-                "Récompense débloquée : {$reward->title}",
-                ['reward_id' => $reward->id],
-            );
+        if ($createdRewardIds !== []) {
+            $rewards = LoyaltyReward::with('programTier.loyaltyProgram')
+                ->whereIn('id', $createdRewardIds)
+                ->get();
+            foreach ($rewards as $reward) {
+                $reward->setRelation('loyaltyCard', $freshCard);
+                LoyaltyRewardUpdated::dispatch($reward);
+                $this->notifications->send(
+                    $freshCard->client,
+                    'reward_unlocked',
+                    "{$restaurant->name} • Récompense débloquée 🎁",
+                    "Récompense débloquée : {$reward->title}",
+                    array_merge($restaurantCtx, ['reward_id' => $reward->id]),
+                );
+            }
         }
 
         $message = match (true) {
@@ -1370,7 +1388,7 @@ class MerchantDashboardController extends Controller
             $lock->release();
         }
 
-        $freshReward = $loyaltyReward->fresh()->load('loyaltyCard.client');
+        $freshReward = $loyaltyReward->fresh()->load(['loyaltyCard.client', 'programTier.loyaltyProgram']);
         LoyaltyRewardUpdated::dispatch($freshReward);
 
         return response()->json([
@@ -1415,7 +1433,7 @@ class MerchantDashboardController extends Controller
             $lock->release();
         }
 
-        $freshReward = $loyaltyReward->fresh()->load('loyaltyCard.client');
+        $freshReward = $loyaltyReward->fresh()->load(['loyaltyCard.client', 'programTier.loyaltyProgram']);
         LoyaltyRewardUpdated::dispatch($freshReward);
 
         return response()->json([
@@ -1670,6 +1688,23 @@ class MerchantDashboardController extends Controller
                 ? 'Points accordés'
                 : 'Tampon accordé',
         };
+    }
+
+    /** Contexte commerce pré-résolu pour éviter les requêtes répétées dans NotificationDispatcher. */
+    private function notificationRestaurantContext(Restaurant $restaurant, LoyaltyProgram $program): array
+    {
+        $ctx = [
+            'restaurant_id' => (string) $restaurant->id,
+            'restaurant_name' => $restaurant->name,
+        ];
+
+        $logo = $restaurant->logo_url
+            ?: \App\Support\StorageUrlResolver::resolve($program->config['logo_url'] ?? null);
+        if ($logo) {
+            $ctx['restaurant_logo'] = $logo;
+        }
+
+        return $ctx;
     }
 
     /** Refuse l'accès à une carte qui n'appartient pas au commerce connecté. */

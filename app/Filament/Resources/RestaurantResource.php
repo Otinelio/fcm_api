@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\RestaurantResource\Pages;
 use App\Models\Restaurant;
 use App\Models\SubscriptionPlan;
+use App\Support\BusinessSectors;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -44,10 +45,11 @@ class RestaurantResource extends Resource
                                             ->required()
                                             ->maxLength(255),
 
-                                        Forms\Components\TextInput::make('category')
-                                            ->label('Catégorie')
-                                            ->placeholder('Ex: Restaurant, Fast Food, Salon...')
-                                            ->maxLength(255),
+                                        Forms\Components\Select::make('category')
+                                            ->label('Secteur d\'activité')
+                                            ->options(fn (?Restaurant $record): array => BusinessSectors::optionsFor($record?->category))
+                                            ->searchable()
+                                            ->native(false),
 
                                         Forms\Components\Select::make('status')
                                             ->label('Statut du compte')

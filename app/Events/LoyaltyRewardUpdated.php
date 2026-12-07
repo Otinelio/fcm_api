@@ -7,7 +7,7 @@ use App\Services\Loyalty\LoyaltyTierService;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -19,7 +19,7 @@ use Illuminate\Queue\SerializesModels;
  * que `LoyaltyCardUpdated` (`loyalty.{clientId}` + `merchant.{restaurantId}`,
  * déjà autorisés dans `routes/channels.php`) plutôt que d'en ouvrir d'autres.
  */
-class LoyaltyRewardUpdated implements ShouldBroadcast
+class LoyaltyRewardUpdated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
