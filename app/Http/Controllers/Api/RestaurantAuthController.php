@@ -67,10 +67,21 @@ class RestaurantAuthController extends Controller
         $businessInfo = $request->validated('business_info') ?? [];
 
         $restaurant = DB::transaction(function () use ($request, $businessInfo) {
+            $legal = [];
+            if ($request->boolean('terms_accepted') || $request->filled('terms_version')) {
+                $legal['terms_version'] = (string) ($request->input('terms_version') ?: '1.0');
+                $legal['terms_accepted_at'] = now();
+            }
+            if ($request->has('marketing_opt_in')) {
+                $optIn = $request->boolean('marketing_opt_in');
+                $legal['marketing_opt_in'] = $optIn;
+                $legal['marketing_opt_in_at'] = $optIn ? now() : null;
+            }
+
             return Restaurant::create(array_merge([
                 'email' => $request->email,
                 'password' => $request->password, // Cast 'hashed' dans le modèle
-            ], $businessInfo));
+            ], $businessInfo, $legal));
         });
 
         $token = $restaurant->createToken('merchant-app')->plainTextToken;
@@ -169,9 +180,22 @@ class RestaurantAuthController extends Controller
         }
 
         $businessInfo = $request->validated('business_info') ?? [];
-        if ($businessInfo !== [] && ($isNew || empty($restaurant->name))) {
-            DB::transaction(function () use ($restaurant, $businessInfo) {
-                $restaurant->update($businessInfo);
+        $legal = [];
+        if ($request->boolean('terms_accepted') || $request->filled('terms_version')) {
+            $legal['terms_version'] = (string) ($request->input('terms_version') ?: '1.0');
+            $legal['terms_accepted_at'] = now();
+        }
+        if ($request->has('marketing_opt_in')) {
+            $optIn = $request->boolean('marketing_opt_in');
+            $legal['marketing_opt_in'] = $optIn;
+            $legal['marketing_opt_in_at'] = $optIn ? now() : null;
+        }
+        $updates = ($businessInfo !== [] && ($isNew || empty($restaurant->name)))
+            ? array_merge($businessInfo, $legal)
+            : $legal;
+        if ($updates !== []) {
+            DB::transaction(function () use ($restaurant, $updates) {
+                $restaurant->update($updates);
             });
             $restaurant->refresh();
         }
@@ -466,6 +490,30 @@ class RestaurantAuthController extends Controller
 
         return response()->json([
             'message' => 'Votre compte a été supprimé. Vos données de fidélité sont conservées de manière sécurisée.',
+        ]);
+    }
+
+    /**
+     * POST /api/auth/merchant/legal/accept
+     *
+     * Enregistre l'acceptation d'une nouvelle version des CGU / Politique de confidentialité.
+     */
+    public function acceptLegal(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'terms_version' => ['required', 'string', 'max:32'],
+        ]);
+
+        /** @var Restaurant $restaurant */
+        $restaurant = $request->user();
+        $restaurant->update([
+            'terms_version' => $validated['terms_version'],
+            'terms_accepted_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Acceptation enregistrée.',
+            'restaurant' => $this->restaurantData($restaurant->fresh(), $request),
         ]);
     }
 

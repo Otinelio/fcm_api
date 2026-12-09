@@ -18,6 +18,9 @@ class SocialLoginRequest extends FormRequest
             'id_token' => ['required', 'string'],
             // Apple envoie parfois le nom uniquement lors de la première connexion
             'name' => ['nullable', 'string', 'max:200'],
+            'terms_accepted' => ['sometimes', 'boolean'],
+            'terms_version' => ['nullable', 'string', 'max:32'],
+            'marketing_opt_in' => ['sometimes', 'boolean'],
         ], UpdateBusinessInfoRequest::prefixedStep1Rules());
     }
 

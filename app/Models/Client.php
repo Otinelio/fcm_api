@@ -28,6 +28,10 @@ class Client extends Authenticatable
         'oauth_provider',
         'oauth_id',
         'phone_verified_at',
+        'terms_version',
+        'terms_accepted_at',
+        'marketing_opt_in',
+        'marketing_opt_in_at',
     ];
 
     protected $hidden = [
@@ -47,6 +51,9 @@ class Client extends Authenticatable
             'password' => 'hashed',
             'birthdate' => 'date',
             'phone_verified_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
+            'marketing_opt_in' => 'boolean',
+            'marketing_opt_in_at' => 'datetime',
         ];
     }
 

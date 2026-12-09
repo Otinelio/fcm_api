@@ -181,6 +181,8 @@ class ClientAuthController extends Controller
 
         $token = $client->createToken('mobile-app')->plainTextToken;
 
+        $this->recordLegalAndMarketingIfProvided($client, $request);
+
         // Si le client est nouveau et que le profil est incomplet (pas de phone/nom),
         // on signale au frontend qu'il doit compléter le profil.
         $needsCompletion = $isNew || ! $client->isProfileComplete();
@@ -190,7 +192,7 @@ class ClientAuthController extends Controller
             'access_token' => $token,
             'token_type' => 'Bearer',
             'needs_profile_completion' => $needsCompletion,
-            'client' => $this->clientData($client),
+            'client' => $this->clientData($client->fresh()),
         ], $isNew ? 201 : 200);
     }
 
@@ -389,10 +391,111 @@ class ClientAuthController extends Controller
             'avatar_url' => $client->avatar_url,
             'oauth_provider' => $client->oauth_provider,
             'is_profile_complete' => $client->isProfileComplete(),
+            'terms_version' => $client->terms_version,
+            'terms_accepted_at' => $client->terms_accepted_at?->toIso8601String(),
+            'marketing_opt_in' => (bool) $client->marketing_opt_in,
             // Date d'inscription — alimente le "Membre depuis" du profil côté
             // mobile, qui retombait sinon sur la date du jour à chaque appel.
             'created_at' => $client->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Enregistre l'acceptation des CGU et/ou le consentement marketing si fournis.
+     */
+    private function recordLegalAndMarketingIfProvided(Client $client, Request $request): void
+    {
+        $updates = [];
+
+        if ($request->boolean('terms_accepted') || $request->filled('terms_version')) {
+            $updates['terms_version'] = (string) ($request->input('terms_version') ?: '1.0');
+            $updates['terms_accepted_at'] = now();
+        }
+
+        if ($request->has('marketing_opt_in')) {
+            $optIn = $request->boolean('marketing_opt_in');
+            $updates['marketing_opt_in'] = $optIn;
+            $updates['marketing_opt_in_at'] = $optIn ? now() : null;
+        }
+
+        if ($updates !== []) {
+            $client->update($updates);
+        }
+    }
+
+    /**
+     * POST /api/auth/legal/accept
+     *
+     * Enregistre l'acceptation d'une nouvelle version des CGU / Politique de confidentialité.
+     */
+    public function acceptLegal(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'terms_version' => ['required', 'string', 'max:32'],
+        ]);
+
+        /** @var Client $client */
+        $client = $request->user();
+        $client->update([
+            'terms_version' => $validated['terms_version'],
+            'terms_accepted_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Acceptation enregistrée.',
+            'client' => $this->clientData($client->fresh()),
+        ]);
+    }
+
+    /**
+     * PUT /api/auth/marketing-preferences
+     *
+     * Met à jour le consentement facultatif aux communications commerciales.
+     */
+    public function updateMarketingPreferences(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'marketing_opt_in' => ['required', 'boolean'],
+        ]);
+
+        /** @var Client $client */
+        $client = $request->user();
+        $optIn = (bool) $validated['marketing_opt_in'];
+        $client->update([
+            'marketing_opt_in' => $optIn,
+            'marketing_opt_in_at' => $optIn ? now() : null,
+        ]);
+
+        return response()->json([
+            'message' => 'Préférences marketing mises à jour.',
+            'client' => $this->clientData($client->fresh()),
+        ]);
+    }
+
+    /**
+     * DELETE /api/auth/account
+     *
+     * Supprime le compte client, révoque ses jetons d'accès et purge son avatar
+     * ainsi que ses jetons FCM.
+     */
+    public function deleteAccount(Request $request): JsonResponse
+    {
+        /** @var Client $client */
+        $client = $request->user();
+
+        $this->purgeAvatarFiles($client);
+
+        DB::transaction(function () use ($client) {
+            \App\Models\DeviceToken::where('tokenable_type', Client::class)
+                ->where('tokenable_id', $client->id)
+                ->delete();
+            $client->tokens()->delete();
+            $client->delete();
+        });
+
+        return response()->json([
+            'message' => 'Votre compte client et vos données associées ont été supprimés.',
+        ]);
     }
 
     // ─────────────────────────────────────────────────────────

@@ -52,6 +52,10 @@ class Restaurant extends Authenticatable
         'fcm_suspended',
         'fcm_suspended_at',
         'fcm_suspension_reason',
+        'terms_version',
+        'terms_accepted_at',
+        'marketing_opt_in',
+        'marketing_opt_in_at',
     ];
 
     protected $hidden = [
@@ -71,6 +75,9 @@ class Restaurant extends Authenticatable
             'social_profiles' => 'array',
             'fcm_suspended' => 'boolean',
             'fcm_suspended_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
+            'marketing_opt_in' => 'boolean',
+            'marketing_opt_in_at' => 'datetime',
         ];
     }
 

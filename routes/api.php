@@ -51,6 +51,9 @@ Route::prefix('auth')->group(function () {
         Route::post('/social/complete-profile', [ClientAuthController::class, 'completeSocialProfile']);
         Route::post('/verify-password', [ClientAuthController::class, 'verifyPassword']);
         Route::put('/change-password', [ClientAuthController::class, 'changePassword']);
+        Route::post('/legal/accept', [ClientAuthController::class, 'acceptLegal']);
+        Route::put('/marketing-preferences', [ClientAuthController::class, 'updateMarketingPreferences']);
+        Route::delete('/account', [ClientAuthController::class, 'deleteAccount']);
         Route::post('/logout', [ClientAuthController::class, 'logout']);
     });
 });
@@ -84,6 +87,7 @@ Route::prefix('auth/merchant')->group(function () {
         Route::post('/verify-password', [RestaurantAuthController::class, 'verifyPassword']);
         Route::put('/change-password', [RestaurantAuthController::class, 'changePassword']);
         Route::put('/notification-preferences', [RestaurantAuthController::class, 'updateNotificationPreferences'])->middleware('admin.only');
+        Route::post('/legal/accept', [RestaurantAuthController::class, 'acceptLegal'])->middleware('admin.only');
         Route::get('/team', [TeamController::class, 'index'])->middleware('admin.only');
         Route::post('/team', [TeamController::class, 'store'])->middleware('admin.only');
         Route::put('/team/{staffUser}', [TeamController::class, 'update'])->middleware('admin.only');
